@@ -15,7 +15,9 @@
 
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.TestUtilities;
+#if !EF11
 using Xunit.Abstractions;
+#endif
 
 namespace MongoDB.EntityFrameworkCore.SpecificationTests.Query;
 
@@ -481,4 +483,22 @@ Customers.{ "$match" : { "_id" : { "$eq" : "ANATR" } } }, { "$lookup" : { "from"
     private void AssertMql(params string[] expected)
         => Fixture.TestMqlLoggerFactory.AssertBaseline(expected);
 
+
+#if EF11
+
+    public override void Compiled_query_with_EF_Constant_throws()
+    {
+        base.Compiled_query_with_EF_Constant_throws();
+
+        AssertMql();
+    }
+
+    public override void Compiled_query_with_EF_Parameter_throws()
+    {
+        base.Compiled_query_with_EF_Parameter_throws();
+
+        AssertMql();
+    }
+
+#endif
 }
