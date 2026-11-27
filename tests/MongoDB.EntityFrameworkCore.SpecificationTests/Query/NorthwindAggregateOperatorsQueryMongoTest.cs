@@ -2466,7 +2466,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : -1 } }, { "$sort" : { "_id" : 1 } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }, { "$limit" : 1 }
+            Orders.{ "$match" : { "_id" : { "$eq" : -1 } } }, { "$sort" : { "_id" : 1 } }, { "$limit" : 1 }, { "$project" : { "_id" : "$_id" } }
             """);
     }
 
@@ -2476,7 +2476,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
         AssertMql(
             """
-            Products.{ "$match" : { "SupplierID" : -1 } }, { "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" : { "$ifNull" : ["$SupplierID", 0] } } }, { "$sort" : { "_key1" : 1 } }, { "$replaceRoot" : { "newRoot" : "$_document" } }, { "$project" : { "_v" : "$SupplierID", "_id" : 0 } }, { "$limit" : 1 }
+            Products.{ "$match" : { "SupplierID" : { "$eq" : -1 } } }, { "$set" : { "__sort0" : { "$ifNull" : ["$SupplierID", { "$literal" : 0 }] } } }, { "$sort" : { "__sort0" : 1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }, { "$project" : { "SupplierID" : "$SupplierID", "_id" : 0 } }
             """);
     }
 
@@ -2486,7 +2486,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
         AssertMql(
             """
-            Products.{ "$match" : { "SupplierID" : -1 } }, { "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+            Products.{ "$match" : { "SupplierID" : { "$eq" : -1 } } }, { "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
             """);
     }
 
@@ -2496,7 +2496,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : -1 } }, { "$sort" : { "_id" : 1 } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }, { "$limit" : 1 }
+            Orders.{ "$match" : { "_id" : { "$eq" : -1 } } }, { "$sort" : { "_id" : 1 } }, { "$limit" : 1 }, { "$project" : { "_id" : "$_id" } }
             """);
     }
 
@@ -2522,7 +2522,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : -1 } }, { "$sort" : { "_id" : -1 } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }, { "$limit" : 1 }
+            Orders.{ "$match" : { "_id" : { "$eq" : -1 } } }, { "$sort" : { "_id" : -1 } }, { "$limit" : 1 }, { "$project" : { "_id" : "$_id" } }
             """);
     }
 
@@ -2532,7 +2532,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
         AssertMql(
             """
-            Products.{ "$match" : { "SupplierID" : -1 } }, { "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" : { "$ifNull" : ["$SupplierID", 0] } } }, { "$sort" : { "_key1" : -1 } }, { "$replaceRoot" : { "newRoot" : "$_document" } }, { "$project" : { "_v" : "$SupplierID", "_id" : 0 } }, { "$limit" : 1 }
+            Products.{ "$match" : { "SupplierID" : { "$eq" : -1 } } }, { "$set" : { "__sort0" : { "$ifNull" : ["$SupplierID", { "$literal" : 0 }] } } }, { "$sort" : { "__sort0" : -1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }, { "$project" : { "SupplierID" : "$SupplierID", "_id" : 0 } }
             """);
     }
 
@@ -2542,7 +2542,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
         AssertMql(
             """
-            Products.{ "$match" : { "SupplierID" : -1 } }, { "$sort" : { "_id" : -1 } }, { "$limit" : 1 }
+            Products.{ "$match" : { "SupplierID" : { "$eq" : -1 } } }, { "$sort" : { "_id" : -1 } }, { "$limit" : 1 }
             """);
     }
 
@@ -2552,7 +2552,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : -1 } }, { "$sort" : { "_id" : -1 } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }, { "$limit" : 1 }
+            Orders.{ "$match" : { "_id" : { "$eq" : -1 } } }, { "$sort" : { "_id" : -1 } }, { "$limit" : 1 }, { "$project" : { "_id" : "$_id" } }
             """);
     }
 
@@ -2576,16 +2576,32 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
     {
         await base.MinBy_with_coalesce(async);
 
+#if EF11
+        AssertMql(
+            """
+            Products.{ "$match" : { "_id" : { "$lt" : 40 } } }, { "$set" : { "__sort0" : { "$ifNull" : ["$UnitPrice", { "$literal" : { "$numberDecimal" : "0" } }] } } }, { "$sort" : { "__sort0" : 1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }
+            """);
+#else
         AssertMql(
             """
             Products.{ "$match" : { "_id" : { "$lt" : 40 } } }, { "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" : { "$ifNull" : ["$UnitPrice", { "$numberDecimal" : "0" }] } } }, { "$sort" : { "_key1" : 1 } }, { "$replaceRoot" : { "newRoot" : "$_document" } }, { "$limit" : 1 }
             """);
+#endif
     }
 
     public override async Task MinBy_over_subquery(bool async)
     {
+#if EF11
+        await base.MinBy_over_subquery(async);
+
+        AssertMql(
+            """
+            Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$set" : { "__sort0" : { "$sum" : "$_lookup_Orders._id" } } }, { "$sort" : { "__sort0" : 1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }
+            """);
+#else
         // Fails: Cross-document navigation access issue EF-216
         await AssertNoMultiCollectionQuerySupport(() => base.MinBy_over_subquery(async));
+#endif
     }
 
     public override async Task MinBy_over_nested_subquery(bool async)
@@ -2614,16 +2630,32 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
     {
         await base.MaxBy_with_coalesce(async);
 
+#if EF11
+        AssertMql(
+            """
+            Products.{ "$match" : { "_id" : { "$lt" : 40 } } }, { "$set" : { "__sort0" : { "$ifNull" : ["$UnitPrice", { "$literal" : { "$numberDecimal" : "0" } }] } } }, { "$sort" : { "__sort0" : -1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }
+            """);
+#else
         AssertMql(
             """
             Products.{ "$match" : { "_id" : { "$lt" : 40 } } }, { "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" : { "$ifNull" : ["$UnitPrice", { "$numberDecimal" : "0" }] } } }, { "$sort" : { "_key1" : -1 } }, { "$replaceRoot" : { "newRoot" : "$_document" } }, { "$limit" : 1 }
             """);
+#endif
     }
 
     public override async Task MaxBy_over_subquery(bool async)
     {
+#if EF11
+        await base.MaxBy_over_subquery(async);
+
+        AssertMql(
+            """
+            Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$set" : { "__sort0" : { "$sum" : "$_lookup_Orders._id" } } }, { "$sort" : { "__sort0" : -1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }
+            """);
+#else
         // Fails: Cross-document navigation access issue EF-216
         await AssertNoMultiCollectionQuerySupport(() => base.MaxBy_over_subquery(async));
+#endif
     }
 
     public override async Task MaxBy_over_nested_subquery(bool async)

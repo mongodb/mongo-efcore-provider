@@ -280,7 +280,7 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
             () => db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Quantity, o => Foo(o.Quantity))));
 
         Assert.DoesNotContain("target of an invocation", ex.Message);
-        Assert.Contains("Foo", ex.Message);
+        Assert.Contains("Foo", AllMessages(ex));
         Assert.Equal(3, db.Entities.Count(o => o.Quantity > 0)); // nothing updated
     }
 
@@ -293,7 +293,7 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
             () => db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Quantity, o => o.Status.GetHashCode())));
 
         Assert.DoesNotContain("target of an invocation", ex.Message);
-        Assert.Contains("GetHashCode", ex.Message);
+        Assert.Contains("GetHashCode", AllMessages(ex));
     }
 
     [Fact]

@@ -2657,7 +2657,7 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
             AssertMql(
                 """
-                Customers.
+                Customers.{ "$match" : { } }
                 """);
         }
         else
@@ -2695,14 +2695,14 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
         {
             AssertMql(
                 """
-                Customers.{ "$match" : { "_id" : { "$nin" : ["ALFKI", "ANATR"] } } }
+                Customers.{ "$match" : { "$or" : [{ "_id" : { "$type" : -1 } }, { "_id" : { "$nin" : ["ALFKI", "ANATR"] } }] } }
                 """);
         }
         else
         {
             AssertMql(
                 """
-                Customers.
+                Customers.{ "$match" : { } }
                 """);
         }
     }

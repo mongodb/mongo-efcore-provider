@@ -52,6 +52,8 @@ internal static class MongoSpecTestHelpers
                 Message: var message
             }
             && (message.StartsWith("The LINQ expression ", StringComparison.Ordinal)
+                // EF11's "NonQueryTranslationFailed" (bulk ExecuteUpdate/ExecuteDelete) carries the details as the inner exception.
+                || message.StartsWith("The following 'ExecuteUpdate' or 'ExecuteDelete' expression could not be translated", StringComparison.Ordinal)
                 || message.Contains("ShapedQueryExpression.VisitChildren", StringComparison.Ordinal)
                 || message.Contains("Unsupported cross-DbSet query", StringComparison.Ordinal));
 
