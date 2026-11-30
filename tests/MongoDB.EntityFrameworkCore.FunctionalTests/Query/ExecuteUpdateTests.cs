@@ -427,7 +427,7 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
     [InlineData(true)]
     public async Task ExecuteUpdate_two_phase_wraps_a_translation_failure_thrown_during_phase_1_materialization(bool async)
     {
-        using var db = CreateSeededContext();
+        using var db = CreateSeededContext(async: async);
 
         // Reproducer for MongoBulkPlan.WrapTargetIdTranslationFailure. A GroupBy subquery inside a Where
         // predicate is not rejected by ClassifyBulkSource (which only inspects the top-level Where/OrderBy/
