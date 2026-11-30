@@ -18,7 +18,9 @@ using Microsoft.EntityFrameworkCore.TestUtilities;
 using MongoDB.Bson;
 using MongoDB.Driver.Linq;
 using MongoDB.EntityFrameworkCore.Query.NativeTranslation;
+#if !EF11
 using Xunit.Abstractions;
+#endif
 using Xunit.Sdk;
 
 namespace MongoDB.EntityFrameworkCore.SpecificationTests.Query;
@@ -2412,11 +2414,15 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
     public override async Task Type_casting_inside_sum(bool async)
     {
+#if EF11
+        await base.Type_casting_inside_sum(async);
+#else
         // Fails: Truncation data loss issue EF-228
         // Returns 121.04000180587159838 instead of 121.040. Native and driver-LINQ render the same $toDecimal
         // pipeline and hit the same precision bug in every mode.
         await MongoSpecTestHelpers.AssertNativeTranslationFailedAsync(
             () => base.Type_casting_inside_sum(async), typeof(EqualException));
+#endif
 
         AssertMql(
             """
@@ -2441,4 +2447,240 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
     // translation exception under Native. Data-assertion failures aren't accepted, so wrong-data regressions stay red.
     protected new static Task AssertTranslationFailed(Func<Task> query)
         => MongoSpecTestHelpers.AssertNativeTranslationFailedAsync(query);
+
+#if EF11
+
+    public override async Task MinBy(bool async)
+    {
+        await base.MinBy(async);
+
+        AssertMql(
+            """
+            Orders.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+            """);
+    }
+
+    public override async Task MinBy_no_data_value_type(bool async)
+    {
+        await base.MinBy_no_data_value_type(async);
+
+        AssertMql(
+            """
+            Orders.{ "$match" : { "_id" : { "$eq" : -1 } } }, { "$sort" : { "_id" : 1 } }, { "$limit" : 1 }, { "$project" : { "_id" : "$_id" } }
+            """);
+    }
+
+    public override async Task MinBy_no_data_nullable_source(bool async)
+    {
+        await base.MinBy_no_data_nullable_source(async);
+
+        AssertMql(
+            """
+            Products.{ "$match" : { "SupplierID" : { "$eq" : -1 } } }, { "$set" : { "__sort0" : { "$ifNull" : ["$SupplierID", { "$literal" : 0 }] } } }, { "$sort" : { "__sort0" : 1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }, { "$project" : { "SupplierID" : "$SupplierID", "_id" : 0 } }
+            """);
+    }
+
+    public override async Task MinBy_no_data_reference_type_source(bool async)
+    {
+        await base.MinBy_no_data_reference_type_source(async);
+
+        AssertMql(
+            """
+            Products.{ "$match" : { "SupplierID" : { "$eq" : -1 } } }, { "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+            """);
+    }
+
+    public override async Task MinBy_no_data_nullable_selector(bool async)
+    {
+        await base.MinBy_no_data_nullable_selector(async);
+
+        AssertMql(
+            """
+            Orders.{ "$match" : { "_id" : { "$eq" : -1 } } }, { "$sort" : { "_id" : 1 } }, { "$limit" : 1 }, { "$project" : { "_id" : "$_id" } }
+            """);
+    }
+
+    public override async Task MinBy_no_data_subquery_reference_type(bool async)
+    {
+        // Fails: not translated on EF11 (new EF11 test)
+        await AssertTranslationFailed(() => base.MinBy_no_data_subquery_reference_type(async));
+
+        AssertMql();
+    }
+
+    public override async Task MinBy_no_data_subquery_value_type(bool async)
+    {
+        // Fails: not translated on EF11 (new EF11 test)
+        await AssertTranslationFailed(() => base.MinBy_no_data_subquery_value_type(async));
+
+        AssertMql();
+    }
+
+    public override async Task MaxBy_no_data_value_type(bool async)
+    {
+        await base.MaxBy_no_data_value_type(async);
+
+        AssertMql(
+            """
+            Orders.{ "$match" : { "_id" : { "$eq" : -1 } } }, { "$sort" : { "_id" : -1 } }, { "$limit" : 1 }, { "$project" : { "_id" : "$_id" } }
+            """);
+    }
+
+    public override async Task MaxBy_no_data_nullable_source(bool async)
+    {
+        await base.MaxBy_no_data_nullable_source(async);
+
+        AssertMql(
+            """
+            Products.{ "$match" : { "SupplierID" : { "$eq" : -1 } } }, { "$set" : { "__sort0" : { "$ifNull" : ["$SupplierID", { "$literal" : 0 }] } } }, { "$sort" : { "__sort0" : -1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }, { "$project" : { "SupplierID" : "$SupplierID", "_id" : 0 } }
+            """);
+    }
+
+    public override async Task MaxBy_no_data_reference_type_source(bool async)
+    {
+        await base.MaxBy_no_data_reference_type_source(async);
+
+        AssertMql(
+            """
+            Products.{ "$match" : { "SupplierID" : { "$eq" : -1 } } }, { "$sort" : { "_id" : -1 } }, { "$limit" : 1 }
+            """);
+    }
+
+    public override async Task MaxBy_no_data_nullable_selector(bool async)
+    {
+        await base.MaxBy_no_data_nullable_selector(async);
+
+        AssertMql(
+            """
+            Orders.{ "$match" : { "_id" : { "$eq" : -1 } } }, { "$sort" : { "_id" : -1 } }, { "$limit" : 1 }, { "$project" : { "_id" : "$_id" } }
+            """);
+    }
+
+    public override async Task MaxBy_no_data_subquery_reference_type(bool async)
+    {
+        // Fails: not translated on EF11 (new EF11 test)
+        await AssertTranslationFailed(() => base.MaxBy_no_data_subquery_reference_type(async));
+
+        AssertMql();
+    }
+
+    public override async Task MaxBy_no_data_subquery_value_type(bool async)
+    {
+        // Fails: not translated on EF11 (new EF11 test)
+        await AssertTranslationFailed(() => base.MaxBy_no_data_subquery_value_type(async));
+
+        AssertMql();
+    }
+
+    public override async Task MinBy_with_coalesce(bool async)
+    {
+        await base.MinBy_with_coalesce(async);
+
+#if EF11
+        AssertMql(
+            """
+            Products.{ "$match" : { "_id" : { "$lt" : 40 } } }, { "$set" : { "__sort0" : { "$ifNull" : ["$UnitPrice", { "$literal" : { "$numberDecimal" : "0" } }] } } }, { "$sort" : { "__sort0" : 1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }
+            """);
+#else
+        AssertMql(
+            """
+            Products.{ "$match" : { "_id" : { "$lt" : 40 } } }, { "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" : { "$ifNull" : ["$UnitPrice", { "$numberDecimal" : "0" }] } } }, { "$sort" : { "_key1" : 1 } }, { "$replaceRoot" : { "newRoot" : "$_document" } }, { "$limit" : 1 }
+            """);
+#endif
+    }
+
+    public override async Task MinBy_over_subquery(bool async)
+    {
+#if EF11
+        await base.MinBy_over_subquery(async);
+
+        AssertMql(
+            """
+            Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$set" : { "__sort0" : { "$sum" : "$_lookup_Orders._id" } } }, { "$sort" : { "__sort0" : 1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }
+            """);
+#else
+        // Fails: Cross-document navigation access issue EF-216
+        await AssertNoMultiCollectionQuerySupport(() => base.MinBy_over_subquery(async));
+#endif
+    }
+
+    public override async Task MinBy_over_nested_subquery(bool async)
+    {
+        // Fails: Cross-document navigation access issue EF-216
+        await AssertNoMultiCollectionQuerySupport(() => base.MinBy_over_nested_subquery(async));
+    }
+
+    public override async Task MinBy_over_max_subquery(bool async)
+    {
+        // Fails: Cross-document navigation access issue EF-216
+        await AssertNoMultiCollectionQuerySupport(() => base.MinBy_over_max_subquery(async));
+    }
+
+    public override async Task MaxBy(bool async)
+    {
+        await base.MaxBy(async);
+
+        AssertMql(
+            """
+            Orders.{ "$sort" : { "_id" : -1 } }, { "$limit" : 1 }
+            """);
+    }
+
+    public override async Task MaxBy_with_coalesce(bool async)
+    {
+        await base.MaxBy_with_coalesce(async);
+
+#if EF11
+        AssertMql(
+            """
+            Products.{ "$match" : { "_id" : { "$lt" : 40 } } }, { "$set" : { "__sort0" : { "$ifNull" : ["$UnitPrice", { "$literal" : { "$numberDecimal" : "0" } }] } } }, { "$sort" : { "__sort0" : -1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }
+            """);
+#else
+        AssertMql(
+            """
+            Products.{ "$match" : { "_id" : { "$lt" : 40 } } }, { "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" : { "$ifNull" : ["$UnitPrice", { "$numberDecimal" : "0" }] } } }, { "$sort" : { "_key1" : -1 } }, { "$replaceRoot" : { "newRoot" : "$_document" } }, { "$limit" : 1 }
+            """);
+#endif
+    }
+
+    public override async Task MaxBy_over_subquery(bool async)
+    {
+#if EF11
+        await base.MaxBy_over_subquery(async);
+
+        AssertMql(
+            """
+            Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$set" : { "__sort0" : { "$sum" : "$_lookup_Orders._id" } } }, { "$sort" : { "__sort0" : -1 } }, { "$unset" : ["__sort0"] }, { "$limit" : 1 }
+            """);
+#else
+        // Fails: Cross-document navigation access issue EF-216
+        await AssertNoMultiCollectionQuerySupport(() => base.MaxBy_over_subquery(async));
+#endif
+    }
+
+    public override async Task MaxBy_over_nested_subquery(bool async)
+    {
+        // Fails: Cross-document navigation access issue EF-216
+        await AssertNoMultiCollectionQuerySupport(() => base.MaxBy_over_nested_subquery(async));
+    }
+
+    public override async Task MaxBy_over_sum_subquery(bool async)
+    {
+        // Fails: Cross-document navigation access issue EF-216
+        await AssertNoMultiCollectionQuerySupport(() => base.MaxBy_over_sum_subquery(async));
+    }
+
+    public override async Task MaxBy_after_DefaultIfEmpty_does_not_throw(bool async)
+    {
+        // Fails: not translated on EF11 (new EF11 test)
+        await MongoAssert.AssertTranslationFailed(() => base.MaxBy_after_DefaultIfEmpty_does_not_throw(async));
+    }
+
+    public override async Task MinBy_after_DefaultIfEmpty_does_not_throw(bool async)
+    {
+        // Fails: not translated on EF11 (new EF11 test)
+        await MongoAssert.AssertTranslationFailed(() => base.MinBy_after_DefaultIfEmpty_does_not_throw(async));
+    }
+
+#endif
 }

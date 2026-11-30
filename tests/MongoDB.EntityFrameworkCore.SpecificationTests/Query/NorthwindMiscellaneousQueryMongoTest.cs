@@ -22,7 +22,9 @@ using MongoDB.Driver;
 using MongoDB.Driver.Linq;
 using MongoDB.EntityFrameworkCore.Query.NativeTranslation;
 using MongoDB.EntityFrameworkCore.FunctionalTests.Utilities;
+#if !EF11
 using Xunit.Abstractions;
+#endif
 using Xunit.Sdk;
 
 namespace MongoDB.EntityFrameworkCore.SpecificationTests.Query;
@@ -85,10 +87,17 @@ public class NorthwindMiscellaneousQueryMongoTest
     {
         await base.Coalesce_Correct_Multiple_Same_TypeMapping(async);
 
+#if EF11
+        AssertMql(
+            """
+            Employees.{ "$sort" : { "_id" : 1 } }, { "$match" : { "$expr" : { "$ne" : [{ "$ifNull" : [{ "$add" : [{ "$toLong" : "$ReportsTo" }, 1] }, { "$ifNull" : [{ "$add" : [{ "$toLong" : "$ReportsTo" }, 2] }, { "$add" : [{ "$toLong" : "$ReportsTo" }, 3] }] }] }, null] } } }, { "$project" : { "_v" : { "$ifNull" : [{ "$add" : ["$ReportsTo", 1] }, { "$ifNull" : [{ "$add" : ["$ReportsTo", 2] }, { "$add" : ["$ReportsTo", 3] }] }] }, "_id" : 0 } }
+            """);
+#else
         AssertMql(
             """
             Employees.{ "$sort" : { "_id" : 1 } }, { "$project" : { "_v" : { "$ifNull" : [{ "$add" : ["$ReportsTo", 1] }, { "$ifNull" : [{ "$add" : ["$ReportsTo", 2] }, { "$add" : ["$ReportsTo", 3] }] }] }, "_id" : 0 } }
             """);
+#endif
     }
 
     public override async Task DefaultIfEmpty_top_level_followed_by_constant_Select(bool async)
@@ -1563,40 +1572,72 @@ public class NorthwindMiscellaneousQueryMongoTest
 
     public override async Task Where_Join_Exists(bool async)
     {
+#if EF11
+        await base.Where_Join_Exists(async);
+
+        // MQL not asserted: the Unspecified DateTime is converted to UTC through the host time zone, so the $date
+        // literal differs between machines (EF-491).
+#else
         // Fails: Not throwing expected translation failed exception from EF, but still throws EF-X002
         await AssertNoMultiCollectionQuerySupport(() => AssertQuery(
             async,
             ss => ss.Set<Customer>().Where(c =>
                 c.CustomerID == "ALFKI" && c.Orders.Exists(o => o.OrderDate == new DateTime(2008, 10, 24)))));
+#endif
     }
 
     public override async Task Where_Join_Exists_Inequality(bool async)
     {
+#if EF11
+        await base.Where_Join_Exists_Inequality(async);
+
+        // MQL not asserted: the Unspecified DateTime is converted to UTC through the host time zone, so the $date
+        // literal differs between machines (EF-491).
+#else
         // Fails: Not throwing expected translation failed exception from EF, but still throws EF-X002
         await AssertNoMultiCollectionQuerySupport(() => AssertQuery(
             async,
             ss => ss.Set<Customer>().Where(c =>
                 c.CustomerID == "ALFKI" && c.Orders.Exists(o => o.OrderDate != new DateTime(2008, 10, 24)))));
+#endif
     }
 
     public override async Task Where_Join_Exists_Constant(bool async)
     {
+#if EF11
+        await base.Where_Join_Exists_Constant(async);
+
+        AssertMql(
+            """
+            Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$match" : { "_id" : { "$eq" : "ALFKI" }, "_lookup_Orders" : { "$elemMatch" : { "_id" : { "$type" : -1 } } } } }
+            """);
+#else
         // Fails: Not throwing expected translation failed exception from EF, but still throws EF-X002
         await AssertNoMultiCollectionQuerySupport(() => AssertQuery(
             async,
             ss => ss.Set<Customer>().Where(c => c.CustomerID == "ALFKI" && c.Orders.Exists(o => false))));
 
         AssertMql();
+#endif
     }
 
     public override async Task Where_Join_Not_Exists(bool async)
     {
+#if EF11
+        await base.Where_Join_Not_Exists(async);
+
+        AssertMql(
+            """
+            Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$match" : { "_id" : { "$eq" : "ALFKI" }, "_lookup_Orders" : { "$not" : { "$elemMatch" : { "_id" : { "$type" : -1 } } } } } }
+            """);
+#else
         // Fails: Not throwing expected translation failed exception from EF, but still throws EF-X002
         await AssertNoMultiCollectionQuerySupport(() => AssertQuery(
             async,
             ss => ss.Set<Customer>().Where(c => c.CustomerID == "ALFKI" && !c.Orders.Exists(o => false))));
 
         AssertMql();
+#endif
     }
 
     public override async Task Join_OrderBy_Count(bool async)

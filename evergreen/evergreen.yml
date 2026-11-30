@@ -174,22 +174,6 @@ functions:
           BUILD_CONFIGURATION="${BUILD_CONFIGURATION}" \
             ./evergreen/run-tests.sh
 
-  run-tests-macos:
-    - command: shell.exec
-      type: test
-      params:
-        working_dir: mongo-efcore-provider
-        script: |
-          ${PREPARE_SHELL}
-          DRIVER_VERSION=${DRIVER_VERSION} \
-          OS=${OS} \
-          MONGODB_URI="${MONGODB_URI}" \
-          ATLAS_URI="${ATLAS_URI}" \
-          MONGODB_VERSION="${VERSION}" \
-          CRYPT_SHARED_LIB_PATH=${CRYPT_SHARED_LIB_PATH} \
-          BUILD_CONFIGURATION="Debug EF10" \
-            ./evergreen/run-tests.sh
-
   cleanup:
     - command: shell.exec
       params:
@@ -440,7 +424,7 @@ post:
   - func: cleanup
 
 tasks:
-  # One task per EF version so that each gets its own host and replica set, rather than the three
+  # One task per EF version so that each gets its own host and replica set, rather than the
   # versions running one after another on a single host (EF-488).
   - name: main-tests-ef8
     commands:
@@ -463,10 +447,12 @@ tasks:
         vars:
           BUILD_CONFIGURATION: "Debug EF10"
 
-  - name: main-tests-macos
+  - name: main-tests-ef11
     commands:
       - func: bootstrap-mongo-orchestration
-      - func: run-tests-macos
+      - func: run-tests
+        vars:
+          BUILD_CONFIGURATION: "Debug EF11"
 
   - name: pack-packages
     commands:
@@ -613,6 +599,7 @@ buildvariants:
     - name: main-tests-ef8
     - name: main-tests-ef9
     - name: main-tests-ef10
+    - name: main-tests-ef11
 
 # 8.0 server builds are not published for Ubuntu 20.04
 - matrix_name: main-tests-8
@@ -626,6 +613,7 @@ buildvariants:
     - name: main-tests-ef8
     - name: main-tests-ef9
     - name: main-tests-ef10
+    - name: main-tests-ef11
 
 # "latest" server builds are not published for Ubuntu 20.04
 - matrix_name: main-tests-latest
@@ -639,6 +627,7 @@ buildvariants:
     - name: main-tests-ef8
     - name: main-tests-ef9
     - name: main-tests-ef10
+    - name: main-tests-ef11
 
 # MongoDB 5.0 has no macOS arm64 server build, so it runs on amd64; 6.0 and newer run on arm64.
 - matrix_name: main-tests-macos-amd64
@@ -648,8 +637,10 @@ buildvariants:
     topology: "replicaset"
   display_name: "${version} ${topology} Server on ${os}"
   tags: ["tests-variant"]
+  # macOS runs only the EF versions that build for .NET 10 and later.
   tasks:
-    - name: main-tests-macos
+    - name: main-tests-ef10
+    - name: main-tests-ef11
 
 - matrix_name: main-tests-macos
   matrix_spec:
@@ -658,8 +649,10 @@ buildvariants:
     topology: "replicaset"
   display_name: "${version} ${topology} Server on ${os}"
   tags: ["tests-variant"]
+  # macOS runs only the EF versions that build for .NET 10 and later.
   tasks:
-    - name: main-tests-macos
+    - name: main-tests-ef10
+    - name: main-tests-ef11
 
 - matrix_name: validate-apidocs
   matrix_spec:

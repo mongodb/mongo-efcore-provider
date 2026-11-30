@@ -14,7 +14,10 @@
  */
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.EntityFrameworkCore.Extensions;
 using MongoDB.EntityFrameworkCore.Metadata;
@@ -93,10 +96,14 @@ public class MongoSelectLowererTests
     // (GetProperties() doesn't see a ComplexProperty's top-level slot; cf. IsWholeElementRepresentable).
     private static MongoQueryExpression TestSelectWithReservedComplexElementName()
     {
-        using var db = SingleEntityDbContext.Create<StubEntityWithComplex>(mb =>
-            mb.Entity<StubEntityWithComplex>().ComplexProperty(x => x.Complex)
-                .Metadata.SetAnnotation(MongoAnnotationNames.ElementName, "__sort0"));
-        var entityType = db.Model.FindEntityType(typeof(StubEntityWithComplex))!;
+        // Complex types are blocked by the model validator until supported, so build the model with conventions only.
+        using var db = SingleEntityDbContext.Create<StubEntityWithComplex>();
+        var conventionSet = ((IInfrastructure<IServiceProvider>)db).Instance
+            .GetRequiredService<IConventionSetBuilder>().CreateConventionSet();
+        var modelBuilder = new ModelBuilder(conventionSet);
+        modelBuilder.Entity<StubEntityWithComplex>().ComplexProperty(x => x.Complex)
+            .Metadata.SetAnnotation(MongoAnnotationNames.ElementName, "__sort0");
+        var entityType = modelBuilder.FinalizeModel().FindEntityType(typeof(StubEntityWithComplex))!;
         return new MongoQueryExpression(entityType);
     }
 

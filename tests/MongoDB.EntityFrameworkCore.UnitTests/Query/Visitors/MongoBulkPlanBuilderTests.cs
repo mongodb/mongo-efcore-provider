@@ -153,7 +153,8 @@ public class MongoBulkPlanBuilderTests
             () => MongoBulkPlanBuilder.EnsureKeyOrThrow(
                 entityType, new MongoNonQueryExpression(new MongoQueryExpression(entityType))));
 
-        Assert.Contains("primary key", ex.Message);
+        // EF11 reports the translation failure details as the inner exception rather than in the message.
+        Assert.Contains("primary key", ex.Message + ex.InnerException?.Message);
     }
 }
 

@@ -106,11 +106,8 @@ internal static class MongoBulkPlanBuilder
         }
         catch (Exception exception) when (exception is not InvalidOperationException)
         {
-            throw new InvalidOperationException(
-                CoreStrings.NonQueryTranslationFailedWithDetails(
-                    nonQuery.SourceQuery.CapturedExpression?.Print(),
-                    exception.Message),
-                exception);
+            throw MongoQueryableMethodTranslatingExpressionVisitor.NonQueryTranslationFailed(
+                nonQuery.SourceQuery.CapturedExpression?.Print(), exception.Message, exception);
         }
     }
 
@@ -118,10 +115,9 @@ internal static class MongoBulkPlanBuilder
     {
         if (entityType.FindPrimaryKey() == null)
         {
-            throw new InvalidOperationException(
-                CoreStrings.NonQueryTranslationFailedWithDetails(
-                    nonQuery.SourceQuery.CapturedExpression?.Print(),
-                    "the entity must have a primary key to use ordering, paging, or Distinct in a bulk delete or update."));
+            throw MongoQueryableMethodTranslatingExpressionVisitor.NonQueryTranslationFailed(
+                nonQuery.SourceQuery.CapturedExpression?.Print(),
+                "the entity must have a primary key to use ordering, paging, or Distinct in a bulk delete or update.");
         }
     }
 
