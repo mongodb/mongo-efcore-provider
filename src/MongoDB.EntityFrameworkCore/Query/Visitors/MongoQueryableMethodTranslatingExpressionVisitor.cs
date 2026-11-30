@@ -355,7 +355,11 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
         // The chain is built outer-to-inner: s.SetProperty(a).SetProperty(b) parses as
         // (s.SetProperty(a)).SetProperty(b) — so walk Object inward, inserting at the front
         // to preserve the user's authored order.
-        while (body is MethodCallExpression { Method.Name: "SetProperty" } call)
+        while (body is MethodCallExpression
+               {
+                   Method: { Name: "SetProperty", DeclaringType.IsGenericType: true } setPropertyMethod
+               } call
+               && setPropertyMethod.DeclaringType!.GetGenericTypeDefinition() == typeof(SetPropertyCalls<>))
         {
             var selector = call.Arguments[0].UnwrapLambdaFromQuote();
             // For the self-referencing SetProperty overload the value arg is a quoted Func<T,TProp>
@@ -387,6 +391,21 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
     /// self-referencing (references the entity) or a constant. Unsupported targets (owned / navigation /
     /// unmapped) produce EF's canonical non-query translation failure.
     /// </summary>
+    // Resolves a setter target. The lambda parameter is typed by the source's element type, so after OfType<Cat>() it is the
+    // derived type and a property declared only there is a valid target. The two-phase path then scopes the write to that type.
+    // The key/discriminator guards still run against the root.
+    private static IProperty? FindSetterProperty(IEntityType rootType, Type parameterType, Func<IEntityType, IProperty?> find)
+    {
+        var property = find(rootType);
+        if (property != null || parameterType == rootType.ClrType)
+        {
+            return property;
+        }
+
+        var derivedType = rootType.GetDerivedTypes().FirstOrDefault(d => d.ClrType == parameterType);
+        return derivedType == null ? null : find(derivedType);
+    }
+
     private MongoNonQueryExpression.Setter BuildSetter(
         MongoQueryExpression mongoQueryExpression,
         LambdaExpression propertySelector,
@@ -406,7 +425,13 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
             && propertySelector.Parameters.Count == 1
             && IsParameterReference(memberSource, propertySelector.Parameters[0]))
         {
-            property = entityType.FindProperty(member.Member.Name);
+            // Match on the declaring member, not the name: FindProperty(string) would also match a
+            // same-named property that is not the one the selector actually referenced. The name-based
+            // fallback is kept because shadow properties surfaced through a CLR member can resolve by
+            // name only.
+            property = FindSetterProperty(
+                entityType, propertySelector.Parameters[0].Type,
+                t => t.FindProperty(member.Member) ?? t.FindProperty(member.Member.Name));
         }
         // Also accept an EF.Property<TProperty>(entity, "Name") selector, e.g.
         // SetProperty(c => EF.Property<string>(c, "ContactName"), ...).
@@ -416,7 +441,7 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
                  && IsParameterReference(efPropertyCall.Arguments[0], propertySelector.Parameters[0])
                  && efPropertyCall.Arguments[1] is ConstantExpression { Value: string efPropertyName })
         {
-            property = entityType.FindProperty(efPropertyName);
+            property = FindSetterProperty(entityType, propertySelector.Parameters[0].Type, t => t.FindProperty(efPropertyName));
         }
 
         if (property == null)
@@ -426,6 +451,25 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
                 + $"'{propertySelector.Body}' is not a mapped scalar property of '{entityType.DisplayName()}'.");
             throw NonQueryTranslationFailed(
                 mongoQueryExpression.CapturedExpression?.Print(), TranslationErrorDetails);
+        }
+
+        // Reject setters on fields the provider owns. Without these guards a bulk update can rewrite a
+        // document's type (the discriminator maps to _t) or attempt an immutable-_id write that only fails
+        // at the server. (Concurrency tokens are deliberately NOT guarded here: bulk operations bypass the
+        // change tracker and so neither check nor protect concurrency tokens, and explicitly setting one via
+        // a bulk update is a supported use case, not an oversight.)
+        if (property.IsPrimaryKey())
+        {
+            RejectSetterTarget(
+                mongoQueryExpression, property,
+                "it is part of the primary key, which maps to the immutable '_id' element");
+        }
+
+        if (property == entityType.FindDiscriminatorProperty())
+        {
+            RejectSetterTarget(
+                mongoQueryExpression, property,
+                "it is the type discriminator; changing it would change the entity type of the stored document");
         }
 
         // Classify and normalize the value expression.
@@ -450,6 +494,29 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
         {
             AddTranslationErrorDetails(
                 $"Self-referencing ExecuteUpdate on property '{property.Name}' is not supported because it uses a value converter.");
+            throw NonQueryTranslationFailed(
+                mongoQueryExpression.CapturedExpression?.Print(), TranslationErrorDetails);
+        }
+
+        // A self-referencing setter renders as a single-parameter aggregation-expression lambda closed over the
+        // *queried root* entity type (see RenderSelfReferencingValue/RebindSetterValueParameters in the shaped-query
+        // compiling visitor, which rebind only parameters whose type equals the root TSource). EF, however, types
+        // the setter lambdas' parameter over the queryable's current element type -- which is the narrowed type
+        // (e.g. Cat) when the source is scoped by OfType<Cat>(), not the root (Animal). A self-reference to that
+        // narrowed-type parameter can never be rebound, so the renderer would hand the driver a lambda with a free,
+        // unbound variable -- confirmed empirically to surface as a confusing ExpressionNotSupportedException deep
+        // in the driver's own aggregation-expression translator, wrapped in a reflection TargetInvocationException,
+        // not a clean translation failure. Reject it here instead, before any of that runs, with a message that
+        // actually names the limitation. Non-self-referencing (constant) setters are unaffected: SerializeConstant
+        // evaluates the value directly and never builds a parameter-bound lambda, so no rebinding is involved.
+        if (isSelfReferencing && propertySelector.Parameters[0].Type != entityType.ClrType)
+        {
+            AddTranslationErrorDetails(
+                $"Self-referencing ExecuteUpdate on property '{property.Name}' cannot be combined with an 'OfType' "
+                + $"type filter: the setter value references the entity as '{propertySelector.Parameters[0].Type.Name}', "
+                + $"but the MongoDB provider can only evaluate a self-referencing setter against the queried root "
+                + $"type ('{entityType.ClrType.Name}'). Use a constant value, compute the value first, or perform "
+                + "the update via the change tracker instead.");
             throw NonQueryTranslationFailed(
                 mongoQueryExpression.CapturedExpression?.Print(), TranslationErrorDetails);
         }
@@ -502,50 +569,107 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
     }
 
     /// <summary>
-    /// Classifies the captured source chain of a bulk delete/update. A chain of only
-    /// <see cref="Queryable.Where{TSource}(IQueryable{TSource},Expression{Func{TSource,bool}})"/> is the
-    /// single-command atomic path. Adding <c>OrderBy</c>/<c>OrderByDescending</c>/<c>ThenBy</c>/
-    /// <c>ThenByDescending</c>/<c>Skip</c>/<c>Take</c>/<c>Distinct</c> requires the two-phase
-    /// (query target <c>_id</c>s, then act by <c>$in</c>) path. Any other operator is not expressible as
-    /// a server-side bulk scope and produces EF's canonical non-query translation failure. A TPH
-    /// discriminator filter rides along as a Where.
+    /// Classifies the captured source chain of a bulk delete/update.
+    /// <para>
+    /// <c>Where</c> predicates scope the operation directly. <c>OrderBy</c>/<c>OrderByDescending</c>/
+    /// <c>ThenBy</c>/<c>ThenByDescending</c>/<c>Order</c>/<c>OrderDescending</c>/<c>Distinct</c> do not change
+    /// *which* documents are affected — ordering only matters in combination with paging, and <c>Distinct</c>
+    /// over one collection's entities is a no-op because documents are already distinct by <c>_id</c> — so on
+    /// their own they stay on the single-command path. See
+    /// <see cref="MongoNonQueryExpression.IsAffectedSetNeutral"/> for the exact set and why it is matched by
+    /// method definition rather than by name.
+    /// </para>
+    /// <para>
+    /// <c>Skip</c>/<c>Take</c> do change the affected set and cannot be expressed as a single
+    /// <c>deleteMany</c>/<c>updateMany</c>, so they require the two-phase (query target <c>_id</c>s, then act by
+    /// <c>$in</c>) path. An <c>OfType</c> that <i>narrows</i> — i.e. whose generic argument differs from the
+    /// queried collection's entity type — also changes the affected set and requires the same two-phase path.
+    /// (<c>OfType&lt;TRoot&gt;()</c> naming the root type itself narrows nothing and deliberately stays on the
+    /// single-command path; see the inline comment on that check below.) The reason <c>OfType</c> needs two
+    /// phases differs from paging's: phase 1 reuses the read path's translation of the
+    /// operator (which is what produces the driver's <c>{ _t: ... }</c> discriminator filter, confirmed by
+    /// inspecting the wire command phase 1 sends — see <c>BulkOperationsInheritanceTests</c>), rather than the
+    /// single-command path's filter builder having to reimplement discriminator filtering itself. <c>Cast</c>
+    /// is deliberately <b>not</b> admitted alongside it even though it looks similar: this provider's
+    /// <c>TranslateCast</c> is a pure shaper reshape with no type-scoping (unlike <c>TranslateOfType</c>, which
+    /// swaps the shaper's structural type), and empirically routing <c>Cast&lt;TDerived&gt;()</c> through the
+    /// two-phase path throws <c>ExpressionNotSupportedException</c> from the driver's LINQ translator before
+    /// any command reaches the wire — no filter of any kind, not even a wrong one. Admitting it would trade a
+    /// clear up-front rejection for a confusing failure deep in the driver, so <c>Cast</c> stays on the
+    /// rejected list below. Any other operator is not expressible as a server-side bulk scope and produces
+    /// EF's canonical non-query translation failure. A TPH discriminator filter expressed as a type-check
+    /// predicate (e.g. <c>Where(a =&gt; a is Cat)</c>) rides along as a Where and stays on the single-command
+    /// path; an explicit <c>OfType</c> call does not.
+    /// </para>
     /// </summary>
     private MongoNonQueryExpression.BulkStrategy ClassifyBulkSource(MongoQueryExpression mongoQueryExpression)
     {
         var expression = MongoNonQueryExpression.UnwrapBulkOperator(mongoQueryExpression.CapturedExpression);
-        var strategy = MongoNonQueryExpression.BulkStrategy.SingleCommand;
+        var requiresTwoPhase = false;
 
         while (expression is MethodCallExpression methodCallExpression)
         {
-            if (methodCallExpression.Method.DeclaringType != typeof(Queryable))
+            var method = methodCallExpression.Method;
+            if (method.DeclaringType != typeof(Queryable))
             {
-                ThrowBulkSourceNotSupported(mongoQueryExpression, methodCallExpression.Method.Name);
+                ThrowBulkSourceNotSupported(mongoQueryExpression, method.Name);
             }
 
-            switch (methodCallExpression.Method.Name)
+            var definition = method.IsGenericMethod ? method.GetGenericMethodDefinition() : method;
+
+            if (definition == QueryableMethods.Where)
             {
-                case nameof(Queryable.Where):
-                    break;
-
-                case nameof(Queryable.OrderBy):
-                case nameof(Queryable.OrderByDescending):
-                case nameof(Queryable.ThenBy):
-                case nameof(Queryable.ThenByDescending):
-                case nameof(Queryable.Skip):
-                case nameof(Queryable.Take):
-                case nameof(Queryable.Distinct):
-                    strategy = MongoNonQueryExpression.BulkStrategy.TwoPhase;
-                    break;
-
-                default:
-                    ThrowBulkSourceNotSupported(mongoQueryExpression, methodCallExpression.Method.Name);
-                    break;
+                // Scopes the operation; BuildFilter and the read path both handle it.
+            }
+            else if (MongoNonQueryExpression.IsAffectedSetNeutral(definition))
+            {
+                // Does not change which documents are affected.
+            }
+            else if (definition == QueryableMethods.Skip || definition == QueryableMethods.Take)
+            {
+                requiresTwoPhase = true;
+            }
+            else if (definition == QueryableMethods.OfType)
+            {
+                // OfType<TRoot>() -- the queried root type itself -- is a no-op: TranslateOfType (the read path)
+                // returns its source unchanged when entityType.ClrType == resultType, so there is no discriminator
+                // filter to reuse and nothing to gain by paying for the two-phase transaction. Only an actual
+                // narrowing OfType<TDerived>() needs it. Without this check, db.Entities.OfType<Animal>().ExecuteDelete()
+                // would be split into two phases and require a transaction (failing outright on a standalone
+                // deployment) while the equivalent db.Entities.ExecuteDelete() stays one deleteMany needing none -- see
+                // BulkOperationsInheritanceTests for the test pinning that OfType<TRoot>() stays single-command.
+                if (method.GetGenericArguments()[0] != mongoQueryExpression.CollectionExpression.EntityType.ClrType)
+                {
+                    // Type scoping is expressed by the driver as a { _t: ... } filter, which only the read path
+                    // knows how to build. Route through two-phase so phase 1 reuses that translation rather than
+                    // reimplementing discriminator filtering in BuildFilter — getting that wrong on a delete would
+                    // destroy documents of the wrong type. See this method's XML doc for why Cast does not get the
+                    // same treatment.
+                    requiresTwoPhase = true;
+                }
+            }
+            else
+            {
+                // Cast falls through to here, same as before OfType was admitted -- see this method's XML doc.
+                ThrowBulkSourceNotSupported(mongoQueryExpression, method.Name);
             }
 
             expression = methodCallExpression.Arguments[0];
         }
 
-        return strategy;
+        return requiresTwoPhase
+            ? MongoNonQueryExpression.BulkStrategy.TwoPhase
+            : MongoNonQueryExpression.BulkStrategy.SingleCommand;
+    }
+
+    [DoesNotReturn]
+    private void RejectSetterTarget(MongoQueryExpression mongoQueryExpression, IProperty property, string reason)
+    {
+        AddTranslationErrorDetails(
+            $"The property '{property.DeclaringType.DisplayName()}.{property.Name}' cannot be updated by a bulk "
+            + $"update because {reason}.");
+        throw NonQueryTranslationFailed(
+            mongoQueryExpression.CapturedExpression?.Print(), TranslationErrorDetails);
     }
 
     // EF11 dropped the "with details" message: the details travel as the inner exception instead.
@@ -562,8 +686,8 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
     {
         AddTranslationErrorDetails(
             $"The '{operatorName}' operator is not supported in a bulk delete or update. Only 'Where' predicates "
-            + "and the 'OrderBy', 'OrderByDescending', 'ThenBy', 'ThenByDescending', 'Skip', 'Take', and 'Distinct' "
-            + "operators can scope a bulk operation.");
+            + "and the 'OrderBy', 'OrderByDescending', 'ThenBy', 'ThenByDescending', 'Order', 'OrderDescending', "
+            + "'Skip', 'Take', 'Distinct', and 'OfType' operators can scope a bulk operation.");
         throw NonQueryTranslationFailed(
             mongoQueryExpression.CapturedExpression?.Print(), TranslationErrorDetails);
     }

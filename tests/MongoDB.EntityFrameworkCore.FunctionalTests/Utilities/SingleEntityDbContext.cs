@@ -79,17 +79,27 @@ internal static class SingleEntityDbContext
         Microsoft.Extensions.Logging.LoggerFactory loggerFactory,
         Action<ModelBuilder>? modelBuilderAction = null,
         Action<ModelConfigurationBuilder>? configBuilderAction = null,
-        Action<DbContextOptionsBuilder>? optionsBuilderAction = null) where T : class
-        => new(new DbContextOptionsBuilder<SingleEntityDbContext<T>>()
-                .UseMongoDB(collection.Database.Client, collection.Database.DatabaseNamespace.DatabaseName)
-                .UseLoggerFactory(loggerFactory)
-                .ReplaceService<IModelCacheKeyFactory, IgnoreCacheKeyFactory>()
-                .ConfigureWarnings(x => x.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning))
-                .Options,
+        Action<DbContextOptionsBuilder>? optionsBuilderAction = null,
+        bool sensitiveDataLogging = false) where T : class
+    {
+        var optionsBuilder = new DbContextOptionsBuilder<SingleEntityDbContext<T>>()
+            .UseMongoDB(collection.Database.Client, collection.Database.DatabaseNamespace.DatabaseName)
+            .UseLoggerFactory(loggerFactory)
+            .ReplaceService<IModelCacheKeyFactory, IgnoreCacheKeyFactory>()
+            .ConfigureWarnings(x => x.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
+
+        if (sensitiveDataLogging)
+        {
+            optionsBuilder.EnableSensitiveDataLogging();
+        }
+
+        return new(
+            optionsBuilder.Options,
             collection.CollectionNamespace,
             modelBuilderAction,
             configBuilderAction,
             optionsBuilderAction);
+    }
 }
 
 internal class SingleEntityDbContext<T>(

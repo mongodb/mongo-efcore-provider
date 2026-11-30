@@ -142,6 +142,44 @@ EF Core documents the result as the number of state entries written to the datab
 
 Code that relied on a return value of 0 to tell that nothing changed should compare the entity's values, or check for modified properties, before saving.
 
+### Bulk `ExecuteUpdate`/`ExecuteDelete`: diagnostics payloads, execution strategy and rejected sources and setters changed
+
+#### Old behavior
+
+- `Where` with `OrderBy`/`ThenBy`/`Distinct` was executed as a transactional two-phase operation.
+- A setter could target the primary key or the type discriminator.
+- `OfType<TDerived>()` was rejected, and a bulk operation on a derived-type `DbSet` was not scoped by the discriminator, so it affected
+  every document in the hierarchy's collection.
+- `MongoBulkDeleteEventData`/`MongoBulkUpdateEventData` carried no strategy, command or matched count, one `Executing` event was raised per
+  operation, and the log message did not include the strategy or command.
+
+#### New behavior
+
+- `Where` with `OrderBy`/`ThenBy`/`Distinct` runs as a single `deleteMany`/`updateMany`. It no longer needs a transaction and is atomic per
+  document only. `Skip`/`Take` and `OfType<TDerived>()` use the two-phase operation, which writes in batches of up to 50,000 ids inside
+  one transaction.
+- A setter on the primary key or the discriminator is rejected before anything is written (`InvalidOperationException`).
+- `OfType<TDerived>()` is supported and scoped by the discriminator. A bulk operation on a derived-type `DbSet` is rejected
+  (`InvalidOperationException`); query the root type and narrow it with `OfType<TDerived>()` instead.
+- The event data types gained `Strategy`, `Command` (redacted to `?` unless sensitive-data logging is on), `LogSensitiveData` and, for updates,
+  `MatchedCount`. The log message now reads `Strategy=..., Targets=..., Command=...`. A large two-phase operation raises one `Executing` event
+  per batch (each with its own `TargetCount`) and one `Executed` event. The old event data constructors are kept.
+
+The `MongoQueryContext` and `MongoQueryContextFactory` constructors gained an overload that takes the `Update`-category logger; the old
+constructors remain and resolve the logger themselves.
+
+#### Why
+
+A transaction for an ordering or `Distinct` that does not change which documents match was unnecessary cost and made those operations fail on
+standalone deployments. Writing the primary key or discriminator corrupted documents, and a derived-type `DbSet` deleted or updated documents of
+other types. The diagnostics changes make the operation observable.
+
+#### Mitigations
+
+If you depended on ordering or `Distinct` running in a transaction, open an explicit transaction around the call. Replace a bulk operation on a
+derived-type `DbSet` with one on the root type narrowed by `OfType<TDerived>()`. If you subscribe to the events, expect more than one
+`Executing` event for a large two-phase operation and read the totals from `Executed`.
+
 ## Breaking changes in 8.4.0 / 9.1.0 / 10.0.0
 
 ### The element name for discriminators may have changed

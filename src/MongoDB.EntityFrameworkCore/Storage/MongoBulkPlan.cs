@@ -33,8 +33,9 @@ internal enum MongoBulkOperationKind
 }
 
 /// <summary>
-/// How a bulk operation is executed: a single atomic command, or the transactional two-phase
-/// (collect target <c>_id</c>s, then act by <c>$in</c>) strategy.
+/// How a bulk operation is executed: a single command with no transaction of its own, or the transactional
+/// two-phase (collect target <c>_id</c>s, then act by <c>$in</c>) strategy. Note that "single command" is not
+/// "atomic across documents" — MongoDB guarantees atomicity per document only.
 /// </summary>
 internal enum MongoBulkStrategy
 {
@@ -52,8 +53,8 @@ internal enum MongoBulkStrategy
 /// <list type="bullet">
 /// <item>(<see cref="MongoBulkStrategy.SingleCommand"/>, <see cref="MongoBulkOperationKind.Delete"/>) → <see cref="BuildFilter"/></item>
 /// <item>(<see cref="MongoBulkStrategy.SingleCommand"/>, <see cref="MongoBulkOperationKind.Update"/>) → <see cref="BuildFilter"/> + <see cref="BuildUpdate"/></item>
-/// <item>(<see cref="MongoBulkStrategy.TwoPhase"/>, <see cref="MongoBulkOperationKind.Delete"/>) → <see cref="BuildTargetIdQuery"/></item>
-/// <item>(<see cref="MongoBulkStrategy.TwoPhase"/>, <see cref="MongoBulkOperationKind.Update"/>) → <see cref="BuildTargetIdQuery"/> + <see cref="BuildUpdate"/></item>
+/// <item>(<see cref="MongoBulkStrategy.TwoPhase"/>, <see cref="MongoBulkOperationKind.Delete"/>) → <see cref="BuildTargetIdQuery"/> + <see cref="WrapTargetIdTranslationFailure"/></item>
+/// <item>(<see cref="MongoBulkStrategy.TwoPhase"/>, <see cref="MongoBulkOperationKind.Update"/>) → <see cref="BuildTargetIdQuery"/> + <see cref="WrapTargetIdTranslationFailure"/> + <see cref="BuildUpdate"/></item>
 /// </list>
 /// </para>
 /// </summary>
@@ -62,7 +63,7 @@ internal sealed class MongoBulkPlan
     /// <summary>Whether this operation deletes or updates documents.</summary>
     public required MongoBulkOperationKind Kind { get; init; }
 
-    /// <summary>The execution strategy: a single atomic command, or the transactional two-phase strategy.</summary>
+    /// <summary>The execution strategy: a single command, or the transactional two-phase strategy.</summary>
     public required MongoBulkStrategy Strategy { get; init; }
 
     /// <summary>The MongoDB collection the operation targets.</summary>
@@ -76,6 +77,24 @@ internal sealed class MongoBulkPlan
 
     /// <summary>Builds the phase-1 read query yielding the target documents. <see langword="null"/> for single-command.</summary>
     public Func<QueryContext, IQueryable<BsonDocument>>? BuildTargetIdQuery { get; init; }
+
+    /// <summary>
+    /// Maps a translation failure thrown while <em>materializing</em> <see cref="BuildTargetIdQuery"/> to EF's
+    /// canonical non-query translation-failure exception. The MongoDB driver's LINQ provider does not translate
+    /// every unsupported shape when the query is built (e.g. a <c>GroupBy</c> subquery inside a <c>Where</c>
+    /// predicate throws only once the executor enumerates the result) — so a translation failure can surface
+    /// from the executor's materialization loop rather than from invoking <see cref="BuildTargetIdQuery"/>
+    /// itself. The message text still needs <c>nonQuery.SourceQuery.CapturedExpression</c>, which only the
+    /// query pipeline has, so this delegate is built there (in lockstep with the equivalent wrapping already
+    /// applied around <see cref="BuildTargetIdQuery"/> itself for build-time failures) and merely invoked by
+    /// <see cref="MongoBulkOperationExecutor"/> around materialization. Typed as returning
+    /// <see cref="InvalidOperationException"/> (rather than the base <see cref="Exception"/>) so the executor's
+    /// narrow catch — which must only intercept the specific driver exception type the materialization
+    /// reproducer demonstrates, never a cancellation or a genuine driver/network/transaction failure — is
+    /// statically guaranteed to produce the canonical type, not just some replacement exception.
+    /// <see langword="null"/> for single-command.
+    /// </summary>
+    public Func<Exception, QueryContext, InvalidOperationException>? WrapTargetIdTranslationFailure { get; init; }
 }
 
 #endif

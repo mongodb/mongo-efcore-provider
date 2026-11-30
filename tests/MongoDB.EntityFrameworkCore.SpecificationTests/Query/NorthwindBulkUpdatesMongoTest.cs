@@ -29,14 +29,19 @@ using Xunit.Abstractions;
 namespace MongoDB.EntityFrameworkCore.SpecificationTests.Query;
 
 // Conformance coverage for EF Core's bulk-update spec suite, scoped to the subset the MongoDB
-// provider supports: a single collection, scoped by Where, with constant / parameter /
-// self-referencing scalar setters (see README "What is supported" and EF-107).
+// provider supports: a single collection, with setters targeting mapped root scalar properties using
+// constant / parameter / self-referencing values. Sources may be scoped by Where, by ordering or
+// Distinct (single-command), or by Skip/Take or an OfType narrowing to a derived type (two-phase);
+// nested/owned properties, key properties and the discriminator cannot be set, and Cast is not
+// supported (see README "What is supported" and EF-107).
 //
 // Supported cases call base, which asserts the affected-document count and the before/after
 // document state. Bulk operations emit Executing/ExecutedBulkUpdate|Delete diagnostics events
 // rather than ExecutedMqlQuery, so there is no MQL baseline to pin via AssertMql here (unlike the
-// Northwind *query* suites). Ordering/paging/Distinct-scoped bulk operations are supported via the
-// two-phase (_id-projection) execution path and call base. Per the suite convention (see
+// Northwind *query* suites). Paging (Skip/Take)-scoped bulk operations are supported via the
+// two-phase (_id-projection) execution path; ordering-only and Distinct-only shapes (no paging) don't
+// change the affected set and stay on the single-command path instead. Both call base. Per the
+// suite convention (see
 // docs/failing-spec-tests.md) the remaining out-of-subset cases (joins, set operations, GroupBy,
 // SelectMany, navigations, non-entity projections, multiple-collection updates) are not skipped:
 // they run and assert the current failure mode (translation failure, cross-DbSet rejection, or a

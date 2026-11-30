@@ -14,6 +14,7 @@
  */
 
 using System;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -23,9 +24,9 @@ namespace MongoDB.EntityFrameworkCore.Diagnostics;
 
 using BulkWriteEventDefinition = EventDefinition<string, CollectionNamespace, long, long, long>;
 #if !EF8
-using BulkExecutingEventDefinition = EventDefinition<string, CollectionNamespace>;
-using BulkExecutingTwoPhaseEventDefinition = EventDefinition<string, CollectionNamespace, long>;
+using BulkExecutingEventDefinition = EventDefinition<string, CollectionNamespace, string, string, string>;
 using BulkExecutedEventDefinition = EventDefinition<string, CollectionNamespace, long>;
+using BulkExecutedUpdateEventDefinition = EventDefinition<string, CollectionNamespace, long, long>;
 #endif
 
 /// <summary>
@@ -179,54 +180,62 @@ internal static class MongoLoggerUpdateExtensions
 
 #if !EF8
     /// <summary>
+    /// Formats a two-phase target count for display, or <c>"-"</c> when the operation is single-command.
+    /// </summary>
+    private static string FormatTargetCount(long? targetCount)
+        => targetCount?.ToString(CultureInfo.InvariantCulture) ?? "-";
+
+    /// <summary>
     /// Logs for the <see cref="MongoEventId.ExecutingBulkDelete" /> event.
     /// </summary>
     /// <param name="diagnostics">The diagnostics logger to use.</param>
     /// <param name="duration">The amount of time the operation took.</param>
     /// <param name="collectionNamespace">The <see cref="CollectionNamespace"/> this operation is using.</param>
+    /// <param name="strategy">Either <c>SingleCommand</c> or <c>TwoPhase</c>.</param>
     /// <param name="targetCount">
-    /// When non-null, indicates that this is a two-phase bulk delete and specifies the number of
-    /// target document ids collected in phase 1.
+    /// For a two-phase bulk delete, the number of target document ids in the <c>$in</c> filter of the single
+    /// <c>deleteMany</c> command this event describes; <see langword="null"/> for a single-command bulk delete.
+    /// That is usually all the ids phase 1 collected, but a phase 1 yielding more ids than fit in one command
+    /// (capped to stay inside MongoDB's 16 MB BSON limit) is sent as several commands and raises this event once
+    /// per command, each with its own batch's count — so <c>N</c> of these pair with one
+    /// <see cref="MongoEventId.ExecutedBulkDelete"/>, which carries the total.
+    /// </param>
+    /// <param name="renderCommand">
+    /// Renders the <c>deleteMany</c> filter for this operation — plus, on the two-phase path, the pipeline
+    /// phase 1 used to collect the target ids — already gated behind
+    /// <c>ShouldLogSensitiveData()</c> — returns <c>"?"</c> when sensitive-data logging is disabled. Invoked at
+    /// most once, and only when either an <see cref="ILogger"/> or a <see cref="System.Diagnostics.DiagnosticSource"/>
+    /// subscriber actually needs the value, so rendering the filter never happens on an operation nobody is
+    /// listening to.
     /// </param>
     public static void ExecutingBulkDelete(
         this IDiagnosticsLogger<DbLoggerCategory.Update> diagnostics,
         TimeSpan duration,
         CollectionNamespace collectionNamespace,
-        long? targetCount = null)
+        string strategy,
+        long? targetCount,
+        Func<string> renderCommand)
     {
-        if (targetCount.HasValue)
+        var definition = LogExecutingBulkDelete(diagnostics);
+
+        var shouldLog = diagnostics.ShouldLog(definition);
+        var needsEventData = diagnostics.NeedsEventData(definition, out var diagnosticSourceEnabled, out var simpleLogEnabled);
+
+        if (!shouldLog && !needsEventData)
         {
-            var twoPhaseDefinition = LogExecutingBulkDeleteTwoPhase(diagnostics);
-
-            if (diagnostics.ShouldLog(twoPhaseDefinition))
-            {
-                twoPhaseDefinition.Log(diagnostics, duration.TotalMilliseconds.ToString(), collectionNamespace, targetCount.Value);
-            }
-
-            if (diagnostics.NeedsEventData(twoPhaseDefinition, out var diagnosticSourceEnabled2, out var simpleLogEnabled2))
-            {
-                var twoPhaseEventData = new MongoBulkDeleteEventData(
-                    twoPhaseDefinition,
-                    ExecutingBulkDeleteTwoPhaseMessage,
-                    duration,
-                    collectionNamespace,
-                    deleteCount: 0,
-                    targetCount: targetCount.Value);
-
-                diagnostics.DispatchEventData(twoPhaseDefinition, twoPhaseEventData, diagnosticSourceEnabled2, simpleLogEnabled2);
-            }
-
             return;
         }
 
-        var definition = LogExecutingBulkDelete(diagnostics);
+        var command = renderCommand();
 
-        if (diagnostics.ShouldLog(definition))
+        if (shouldLog)
         {
-            definition.Log(diagnostics, duration.TotalMilliseconds.ToString(), collectionNamespace);
+            definition.Log(
+                diagnostics, duration.TotalMilliseconds.ToString(CultureInfo.InvariantCulture), collectionNamespace,
+                strategy, FormatTargetCount(targetCount), command);
         }
 
-        if (diagnostics.NeedsEventData(definition, out var diagnosticSourceEnabled, out var simpleLogEnabled))
+        if (needsEventData)
         {
             var eventData = new MongoBulkDeleteEventData(
                 definition,
@@ -234,7 +243,10 @@ internal static class MongoLoggerUpdateExtensions
                 duration,
                 collectionNamespace,
                 deleteCount: 0,
-                targetCount: null);
+                targetCount: targetCount,
+                strategy: strategy,
+                command: command,
+                logSensitiveData: diagnostics.ShouldLogSensitiveData());
 
             diagnostics.DispatchEventData(definition, eventData, diagnosticSourceEnabled, simpleLogEnabled);
         }
@@ -244,14 +256,11 @@ internal static class MongoLoggerUpdateExtensions
     {
         var d = (BulkExecutingEventDefinition)definition;
         var p = (MongoBulkDeleteEventData)payload;
-        return d.GenerateMessage(p.Elapsed.TotalMilliseconds.ToString(), p.CollectionNamespace);
-    }
-
-    private static string ExecutingBulkDeleteTwoPhaseMessage(EventDefinitionBase definition, EventData payload)
-    {
-        var d = (BulkExecutingTwoPhaseEventDefinition)definition;
-        var p = (MongoBulkDeleteEventData)payload;
-        return d.GenerateMessage(p.Elapsed.TotalMilliseconds.ToString(), p.CollectionNamespace, p.TargetCount!.Value);
+        // Command is never null here: this message generator is only ever paired with the EventData constructed
+        // just above in ExecutingBulkDelete, where `command` always comes from invoking renderCommand().
+        return d.GenerateMessage(
+            p.Elapsed.TotalMilliseconds.ToString(CultureInfo.InvariantCulture), p.CollectionNamespace,
+            p.Strategy, FormatTargetCount(p.TargetCount), p.Command!);
     }
 
     private static BulkExecutingEventDefinition LogExecutingBulkDelete(IDiagnosticsLogger logger)
@@ -264,25 +273,11 @@ internal static class MongoLoggerUpdateExtensions
                     MongoEventId.ExecutingBulkDelete,
                     LogLevel.Information,
                     "MongoEventId.ExecutingBulkDelete",
-                    level => LoggerMessage.Define<string, CollectionNamespace>(
+                    level => LoggerMessage.Define<string, CollectionNamespace, string, string, string>(
                         level,
                         MongoEventId.ExecutingBulkDelete,
-                        "Executing Bulk Delete ({elapsed} ms) Collection='{collectionNamespace}'"))));
-
-    private static BulkExecutingTwoPhaseEventDefinition LogExecutingBulkDeleteTwoPhase(IDiagnosticsLogger logger)
-        => (BulkExecutingTwoPhaseEventDefinition)
-            (((MongoLoggingDefinitions)logger.Definitions).LogExecutingBulkDeleteTwoPhase ?? NonCapturingLazyInitializer.EnsureInitialized(
-                ref ((MongoLoggingDefinitions)logger.Definitions).LogExecutingBulkDeleteTwoPhase,
-                logger,
-                static logger => new BulkExecutingTwoPhaseEventDefinition(
-                    logger.Options,
-                    MongoEventId.ExecutingBulkDelete,
-                    LogLevel.Information,
-                    "MongoEventId.ExecutingBulkDelete",
-                    level => LoggerMessage.Define<string, CollectionNamespace, long>(
-                        level,
-                        MongoEventId.ExecutingBulkDelete,
-                        "Executing Bulk Delete ({elapsed} ms) Collection='{collectionNamespace}' (two-phase, {targetCount} target(s))"))));
+                        "Executing Bulk Delete ({elapsed} ms) Collection='{collectionNamespace}', "
+                        + "Strategy={strategy}, Targets={targetCount}, Command={command}"))));
 
     /// <summary>
     /// Logs for the <see cref="MongoEventId.ExecutedBulkDelete" /> event.
@@ -291,17 +286,21 @@ internal static class MongoLoggerUpdateExtensions
     /// <param name="duration">The amount of time the operation took.</param>
     /// <param name="collectionNamespace">The <see cref="CollectionNamespace"/> this operation is using.</param>
     /// <param name="deleteCount">The number of documents deleted.</param>
+    /// <param name="strategy">Either <c>SingleCommand</c> or <c>TwoPhase</c>. Not rendered in the log message; carried on the event payload only.</param>
     public static void ExecutedBulkDelete(
         this IDiagnosticsLogger<DbLoggerCategory.Update> diagnostics,
         TimeSpan duration,
         CollectionNamespace collectionNamespace,
-        long deleteCount)
+        long deleteCount,
+        string strategy)
     {
         var definition = LogExecutedBulkDelete(diagnostics);
 
         if (diagnostics.ShouldLog(definition))
         {
-            definition.Log(diagnostics, duration.TotalMilliseconds.ToString(), collectionNamespace, deleteCount);
+            definition.Log(
+                diagnostics, duration.TotalMilliseconds.ToString(CultureInfo.InvariantCulture), collectionNamespace,
+                deleteCount);
         }
 
         if (diagnostics.NeedsEventData(definition, out var diagnosticSourceEnabled, out var simpleLogEnabled))
@@ -312,7 +311,13 @@ internal static class MongoLoggerUpdateExtensions
                 duration,
                 collectionNamespace,
                 deleteCount: deleteCount,
-                targetCount: null);
+                targetCount: null,
+                strategy: strategy,
+                command: null,
+                // This event never carries a command (see the Command doc on MongoBulkDeleteEventData), so there is
+                // nothing sensitive on this payload to flag — and calling ShouldLogSensitiveData() here would be a
+                // gratuitous trigger of EF's one-shot SensitiveDataLoggingEnabledWarning from a non-sensitive path.
+                logSensitiveData: false);
 
             diagnostics.DispatchEventData(definition, eventData, diagnosticSourceEnabled, simpleLogEnabled);
         }
@@ -322,7 +327,8 @@ internal static class MongoLoggerUpdateExtensions
     {
         var d = (BulkExecutedEventDefinition)definition;
         var p = (MongoBulkDeleteEventData)payload;
-        return d.GenerateMessage(p.Elapsed.TotalMilliseconds.ToString(), p.CollectionNamespace, p.DeleteCount);
+        return d.GenerateMessage(
+            p.Elapsed.TotalMilliseconds.ToString(CultureInfo.InvariantCulture), p.CollectionNamespace, p.DeleteCount);
     }
 
     private static BulkExecutedEventDefinition LogExecutedBulkDelete(IDiagnosticsLogger logger)
@@ -346,49 +352,51 @@ internal static class MongoLoggerUpdateExtensions
     /// <param name="diagnostics">The diagnostics logger to use.</param>
     /// <param name="duration">The amount of time the operation took.</param>
     /// <param name="collectionNamespace">The <see cref="CollectionNamespace"/> this operation is using.</param>
+    /// <param name="strategy">Either <c>SingleCommand</c> or <c>TwoPhase</c>.</param>
     /// <param name="targetCount">
-    /// When non-null, indicates that this is a two-phase bulk update and specifies the number of
-    /// target document ids collected in phase 1.
+    /// For a two-phase bulk update, the number of target document ids in the <c>$in</c> filter of the single
+    /// <c>updateMany</c> command this event describes; <see langword="null"/> for a single-command bulk update.
+    /// That is usually all the ids phase 1 collected, but a phase 1 yielding more ids than fit in one command
+    /// (capped to stay inside MongoDB's 16 MB BSON limit) is sent as several commands and raises this event once
+    /// per command, each with its own batch's count — so <c>N</c> of these pair with one
+    /// <see cref="MongoEventId.ExecutedBulkUpdate"/>, which carries the totals.
+    /// </param>
+    /// <param name="renderCommand">
+    /// Renders the <c>updateMany</c> filter and update for this operation — plus, on the two-phase path, the
+    /// pipeline phase 1 used to collect the target ids — already gated behind
+    /// <c>ShouldLogSensitiveData()</c> — returns <c>"?"</c> when sensitive-data logging is disabled. Invoked at
+    /// most once, and only when either an <see cref="ILogger"/> or a <see cref="System.Diagnostics.DiagnosticSource"/>
+    /// subscriber actually needs the value, so rendering the filter/update never happens on an operation nobody is
+    /// listening to.
     /// </param>
     public static void ExecutingBulkUpdate(
         this IDiagnosticsLogger<DbLoggerCategory.Update> diagnostics,
         TimeSpan duration,
         CollectionNamespace collectionNamespace,
-        long? targetCount = null)
+        string strategy,
+        long? targetCount,
+        Func<string> renderCommand)
     {
-        if (targetCount.HasValue)
+        var definition = LogExecutingBulkUpdate(diagnostics);
+
+        var shouldLog = diagnostics.ShouldLog(definition);
+        var needsEventData = diagnostics.NeedsEventData(definition, out var diagnosticSourceEnabled, out var simpleLogEnabled);
+
+        if (!shouldLog && !needsEventData)
         {
-            var twoPhaseDefinition = LogExecutingBulkUpdateTwoPhase(diagnostics);
-
-            if (diagnostics.ShouldLog(twoPhaseDefinition))
-            {
-                twoPhaseDefinition.Log(diagnostics, duration.TotalMilliseconds.ToString(), collectionNamespace, targetCount.Value);
-            }
-
-            if (diagnostics.NeedsEventData(twoPhaseDefinition, out var diagnosticSourceEnabled2, out var simpleLogEnabled2))
-            {
-                var twoPhaseEventData = new MongoBulkUpdateEventData(
-                    twoPhaseDefinition,
-                    ExecutingBulkUpdateTwoPhaseMessage,
-                    duration,
-                    collectionNamespace,
-                    modifyCount: 0,
-                    targetCount: targetCount.Value);
-
-                diagnostics.DispatchEventData(twoPhaseDefinition, twoPhaseEventData, diagnosticSourceEnabled2, simpleLogEnabled2);
-            }
-
             return;
         }
 
-        var definition = LogExecutingBulkUpdate(diagnostics);
+        var command = renderCommand();
 
-        if (diagnostics.ShouldLog(definition))
+        if (shouldLog)
         {
-            definition.Log(diagnostics, duration.TotalMilliseconds.ToString(), collectionNamespace);
+            definition.Log(
+                diagnostics, duration.TotalMilliseconds.ToString(CultureInfo.InvariantCulture), collectionNamespace,
+                strategy, FormatTargetCount(targetCount), command);
         }
 
-        if (diagnostics.NeedsEventData(definition, out var diagnosticSourceEnabled, out var simpleLogEnabled))
+        if (needsEventData)
         {
             var eventData = new MongoBulkUpdateEventData(
                 definition,
@@ -396,7 +404,11 @@ internal static class MongoLoggerUpdateExtensions
                 duration,
                 collectionNamespace,
                 modifyCount: 0,
-                targetCount: null);
+                matchedCount: 0,
+                targetCount: targetCount,
+                strategy: strategy,
+                command: command,
+                logSensitiveData: diagnostics.ShouldLogSensitiveData());
 
             diagnostics.DispatchEventData(definition, eventData, diagnosticSourceEnabled, simpleLogEnabled);
         }
@@ -406,14 +418,11 @@ internal static class MongoLoggerUpdateExtensions
     {
         var d = (BulkExecutingEventDefinition)definition;
         var p = (MongoBulkUpdateEventData)payload;
-        return d.GenerateMessage(p.Elapsed.TotalMilliseconds.ToString(), p.CollectionNamespace);
-    }
-
-    private static string ExecutingBulkUpdateTwoPhaseMessage(EventDefinitionBase definition, EventData payload)
-    {
-        var d = (BulkExecutingTwoPhaseEventDefinition)definition;
-        var p = (MongoBulkUpdateEventData)payload;
-        return d.GenerateMessage(p.Elapsed.TotalMilliseconds.ToString(), p.CollectionNamespace, p.TargetCount!.Value);
+        // Command is never null here: this message generator is only ever paired with the EventData constructed
+        // just above in ExecutingBulkUpdate, where `command` always comes from invoking renderCommand().
+        return d.GenerateMessage(
+            p.Elapsed.TotalMilliseconds.ToString(CultureInfo.InvariantCulture), p.CollectionNamespace,
+            p.Strategy, FormatTargetCount(p.TargetCount), p.Command!);
     }
 
     private static BulkExecutingEventDefinition LogExecutingBulkUpdate(IDiagnosticsLogger logger)
@@ -426,25 +435,11 @@ internal static class MongoLoggerUpdateExtensions
                     MongoEventId.ExecutingBulkUpdate,
                     LogLevel.Information,
                     "MongoEventId.ExecutingBulkUpdate",
-                    level => LoggerMessage.Define<string, CollectionNamespace>(
+                    level => LoggerMessage.Define<string, CollectionNamespace, string, string, string>(
                         level,
                         MongoEventId.ExecutingBulkUpdate,
-                        "Executing Bulk Update ({elapsed} ms) Collection='{collectionNamespace}'"))));
-
-    private static BulkExecutingTwoPhaseEventDefinition LogExecutingBulkUpdateTwoPhase(IDiagnosticsLogger logger)
-        => (BulkExecutingTwoPhaseEventDefinition)
-            (((MongoLoggingDefinitions)logger.Definitions).LogExecutingBulkUpdateTwoPhase ?? NonCapturingLazyInitializer.EnsureInitialized(
-                ref ((MongoLoggingDefinitions)logger.Definitions).LogExecutingBulkUpdateTwoPhase,
-                logger,
-                static logger => new BulkExecutingTwoPhaseEventDefinition(
-                    logger.Options,
-                    MongoEventId.ExecutingBulkUpdate,
-                    LogLevel.Information,
-                    "MongoEventId.ExecutingBulkUpdate",
-                    level => LoggerMessage.Define<string, CollectionNamespace, long>(
-                        level,
-                        MongoEventId.ExecutingBulkUpdate,
-                        "Executing Bulk Update ({elapsed} ms) Collection='{collectionNamespace}' (two-phase, {targetCount} target(s))"))));
+                        "Executing Bulk Update ({elapsed} ms) Collection='{collectionNamespace}', "
+                        + "Strategy={strategy}, Targets={targetCount}, Command={command}"))));
 
     /// <summary>
     /// Logs for the <see cref="MongoEventId.ExecutedBulkUpdate" /> event.
@@ -452,18 +447,24 @@ internal static class MongoLoggerUpdateExtensions
     /// <param name="diagnostics">The diagnostics logger to use.</param>
     /// <param name="duration">The amount of time the operation took.</param>
     /// <param name="collectionNamespace">The <see cref="CollectionNamespace"/> this operation is using.</param>
-    /// <param name="modifyCount">The number of documents modified.</param>
+    /// <param name="matchedCount">The number of documents matched — the value returned to the caller.</param>
+    /// <param name="modifyCount">The number of documents whose stored values actually changed.</param>
+    /// <param name="strategy">Either <c>SingleCommand</c> or <c>TwoPhase</c>. Not rendered in the log message; carried on the event payload only.</param>
     public static void ExecutedBulkUpdate(
         this IDiagnosticsLogger<DbLoggerCategory.Update> diagnostics,
         TimeSpan duration,
         CollectionNamespace collectionNamespace,
-        long modifyCount)
+        long matchedCount,
+        long modifyCount,
+        string strategy)
     {
         var definition = LogExecutedBulkUpdate(diagnostics);
 
         if (diagnostics.ShouldLog(definition))
         {
-            definition.Log(diagnostics, duration.TotalMilliseconds.ToString(), collectionNamespace, modifyCount);
+            definition.Log(
+                diagnostics, duration.TotalMilliseconds.ToString(CultureInfo.InvariantCulture), collectionNamespace,
+                matchedCount, modifyCount);
         }
 
         if (diagnostics.NeedsEventData(definition, out var diagnosticSourceEnabled, out var simpleLogEnabled))
@@ -474,7 +475,14 @@ internal static class MongoLoggerUpdateExtensions
                 duration,
                 collectionNamespace,
                 modifyCount: modifyCount,
-                targetCount: null);
+                matchedCount: matchedCount,
+                targetCount: null,
+                strategy: strategy,
+                command: null,
+                // This event never carries a command (see the Command doc on MongoBulkUpdateEventData), so there is
+                // nothing sensitive on this payload to flag — and calling ShouldLogSensitiveData() here would be a
+                // gratuitous trigger of EF's one-shot SensitiveDataLoggingEnabledWarning from a non-sensitive path.
+                logSensitiveData: false);
 
             diagnostics.DispatchEventData(definition, eventData, diagnosticSourceEnabled, simpleLogEnabled);
         }
@@ -482,24 +490,26 @@ internal static class MongoLoggerUpdateExtensions
 
     private static string ExecutedBulkUpdateMessage(EventDefinitionBase definition, EventData payload)
     {
-        var d = (BulkExecutedEventDefinition)definition;
+        var d = (BulkExecutedUpdateEventDefinition)definition;
         var p = (MongoBulkUpdateEventData)payload;
-        return d.GenerateMessage(p.Elapsed.TotalMilliseconds.ToString(), p.CollectionNamespace, p.ModifyCount);
+        return d.GenerateMessage(
+            p.Elapsed.TotalMilliseconds.ToString(CultureInfo.InvariantCulture), p.CollectionNamespace,
+            p.MatchedCount, p.ModifyCount);
     }
 
-    private static BulkExecutedEventDefinition LogExecutedBulkUpdate(IDiagnosticsLogger logger)
-        => (BulkExecutedEventDefinition)
+    private static BulkExecutedUpdateEventDefinition LogExecutedBulkUpdate(IDiagnosticsLogger logger)
+        => (BulkExecutedUpdateEventDefinition)
             (((MongoLoggingDefinitions)logger.Definitions).LogExecutedBulkUpdate ?? NonCapturingLazyInitializer.EnsureInitialized(
                 ref ((MongoLoggingDefinitions)logger.Definitions).LogExecutedBulkUpdate,
                 logger,
-                static logger => new BulkExecutedEventDefinition(
+                static logger => new BulkExecutedUpdateEventDefinition(
                     logger.Options,
                     MongoEventId.ExecutedBulkUpdate,
                     LogLevel.Information,
                     "MongoEventId.ExecutedBulkUpdate",
-                    level => LoggerMessage.Define<string, CollectionNamespace, long>(
+                    level => LoggerMessage.Define<string, CollectionNamespace, long, long>(
                         level,
                         MongoEventId.ExecutedBulkUpdate,
-                        "Executed Bulk Update ({elapsed} ms) Collection='{collectionNamespace}', Modified={modified}"))));
+                        "Executed Bulk Update ({elapsed} ms) Collection='{collectionNamespace}', Matched={matched}, Modified={modified}"))));
 #endif
 }

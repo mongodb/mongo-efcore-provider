@@ -60,7 +60,7 @@ Customers.{ "$project" : { "_outer" : "$$ROOT", "_id" : 0 } }, { "$lookup" : { "
 
     public override async Task GroupJoin_aggregate_anonymous_key_selectors(bool async)
     {
-        // Fails: GroupJoin shape not translated EF-X016
+        // Fails: GroupJoin shape not translated EF-X023
         await AssertTranslationFailed(() => base.GroupJoin_aggregate_anonymous_key_selectors(async));
 
         AssertMql(
@@ -69,7 +69,7 @@ Customers.{ "$project" : { "_outer" : "$$ROOT", "_id" : 0 } }, { "$lookup" : { "
 
     public override async Task GroupJoin_aggregate_anonymous_key_selectors2(bool async)
     {
-        // Fails: GroupJoin shape not translated EF-X016
+        // Fails: GroupJoin shape not translated EF-X023
         await AssertTranslationFailed(() => base.GroupJoin_aggregate_anonymous_key_selectors2(async));
 
         AssertMql(
@@ -78,7 +78,7 @@ Customers.{ "$project" : { "_outer" : "$$ROOT", "_id" : 0 } }, { "$lookup" : { "
 
     public override async Task GroupJoin_aggregate_anonymous_key_selectors_one_argument(bool async)
     {
-        // Fails: GroupJoin shape not translated EF-X016
+        // Fails: GroupJoin shape not translated EF-X023
         await AssertTranslationFailed(() => base.GroupJoin_aggregate_anonymous_key_selectors_one_argument(async));
 
         AssertMql(
@@ -87,7 +87,7 @@ Customers.{ "$project" : { "_outer" : "$$ROOT", "_id" : 0 } }, { "$lookup" : { "
 
     public override async Task GroupJoin_aggregate_nested_anonymous_key_selectors(bool async)
     {
-        // Fails: GroupJoin shape not translated EF-X016
+        // Fails: GroupJoin shape not translated EF-X023
         await AssertTranslationFailed(() => base.GroupJoin_aggregate_nested_anonymous_key_selectors(async));
 
         AssertMql(
@@ -353,7 +353,7 @@ Customers.
 
     public override async Task Unflattened_GroupJoin_composed_2(bool async)
     {
-        // Fails: GroupJoin shape not translated EF-X016
+        // Fails: GroupJoin shape not translated EF-X023
         await AssertTranslationFailed(() => base.Unflattened_GroupJoin_composed_2(async));
 
         AssertMql(
@@ -380,7 +380,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^F", "o
     public override async Task GroupJoin_DefaultIfEmpty_multiple(bool async)
     {
 #if EF8 || EF9
-        // Fails: GroupJoin shape not translated EF-X016
+        // Fails: GroupJoin shape not translated EF-X023
         await AssertTranslationFailed(() => base.GroupJoin_DefaultIfEmpty_multiple(async));
 
         AssertMql(
@@ -399,7 +399,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^F", "o
 
     public override async Task GroupJoin_DefaultIfEmpty2(bool async)
     {
-        // Fails: GroupJoin shape not translated on EF8/EF9 EF-X016; on EF10 the flattened
+        // Fails: GroupJoin shape not translated on EF8/EF9 EF-X023; on EF10 the flattened
         // GroupJoin's inner is a filtered sub-query, which is not supported EF-X022
         await Assert.ThrowsAnyAsync<Exception>(() => base.GroupJoin_DefaultIfEmpty2(async));
 
@@ -805,7 +805,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^F", "o
 
     public override async Task GroupJoin_subquery_projection_outer_mixed(bool async)
     {
-        // Fails: GroupJoin shape not translated EF-X016
+        // Fails: GroupJoin shape not translated EF-X023
         await AssertTranslationFailed(() => base.GroupJoin_subquery_projection_outer_mixed(async));
 
         AssertMql(
@@ -815,7 +815,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^F", "o
 #if EF9
     public override async Task GroupJoin_on_true_equal_true(bool async)
     {
-        // Fails: GroupJoin shape not translated EF-X016
+        // Fails: GroupJoin shape not translated EF-X023
         await AssertTranslationFailed(() => base.GroupJoin_on_true_equal_true(async));
 
         AssertMql(
