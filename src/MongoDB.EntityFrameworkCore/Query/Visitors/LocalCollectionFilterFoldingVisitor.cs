@@ -115,10 +115,10 @@ internal sealed class LocalCollectionFilterFoldingVisitor(QueryCompilationContex
             Expression.Call(toArray, Expression.Call(whereCall.Method, sourceValue, predicate)),
             QueryCompilationContext.QueryContextParameter);
 
-        // "__" prefix: on EF8/EF9 a query parameter is a ParameterExpression recognized by that prefix
-        // (NativeQueryParameter.TryGetQueryParameterName); harmless on EF10.
+        // CreateSyntheticName keeps the "__" prefix EF8/EF9 use to recognize a query parameter, and can't collide with a
+        // name EF derives from a captured variable.
         folded = queryCompilationContext.RegisterRuntimeParameter(
-            $"__mongo_filtered_{_foldedParameterCount++}", extractor);
+            NativeQueryParameter.CreateSyntheticName("filtered", _foldedParameterCount++), extractor);
         return true;
     }
 

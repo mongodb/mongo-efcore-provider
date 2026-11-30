@@ -2017,7 +2017,7 @@ internal sealed partial class MongoExpressionTranslator
         if (!RuntimeClock.IsRuntimeEvaluable(node))
             return null;
 
-        var name = "__mongoef_runtime_" + Interlocked.Increment(ref _runtimeParameterSeed);
+        var name = NativeQueryParameter.CreateSyntheticName("runtime", Interlocked.Increment(ref _runtimeParameterSeed));
         return new MongoParameterExpression(
             name, forSerialization, valueType: node.Type, runtimeEvaluator: RuntimeClock.CompileEvaluator(node));
     }

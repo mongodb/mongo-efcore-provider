@@ -25,6 +25,14 @@ namespace MongoDB.EntityFrameworkCore.Query.NativeTranslation;
 
 internal static class NativeQueryParameter
 {
+    /// <summary>
+    /// Builds the name of a provider-synthesized query parameter. It keeps EF's <c>__</c> prefix (EF8/EF9 recognize query
+    /// parameters by it) but uses a <c>$</c> separator, which can't appear in a C# identifier, so it can never equal a name EF
+    /// derives from a captured variable (<c>__{variable}_{index}</c>).
+    /// </summary>
+    public static string CreateSyntheticName(string kind, int index)
+        => "__mongoef$" + kind + "_" + index;
+
     /// <summary>EF8/EF9 prefixed <see cref="ParameterExpression"/> or EF10 <c>QueryParameterExpression</c>; extracts its name.</summary>
     public static bool TryGetQueryParameterName(Expression expr, [NotNullWhen(true)] out string? name)
     {
