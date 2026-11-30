@@ -1575,10 +1575,8 @@ public class NorthwindMiscellaneousQueryMongoTest
 #if EF11
         await base.Where_Join_Exists(async);
 
-        AssertMql(
-            """
-            Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$match" : { "_id" : { "$eq" : "ALFKI" }, "_lookup_Orders" : { "$elemMatch" : { "OrderDate" : { "$eq" : { "$date" : "2008-10-23T23:00:00Z" } } } } } }
-            """);
+        // MQL not asserted: the Unspecified DateTime is converted to UTC through the host time zone, so the $date
+        // literal differs between machines (EF-491).
 #else
         // Fails: Not throwing expected translation failed exception from EF, but still throws EF-X002
         await AssertNoMultiCollectionQuerySupport(() => AssertQuery(
@@ -1593,10 +1591,8 @@ public class NorthwindMiscellaneousQueryMongoTest
 #if EF11
         await base.Where_Join_Exists_Inequality(async);
 
-        AssertMql(
-            """
-            Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$match" : { "_id" : { "$eq" : "ALFKI" }, "_lookup_Orders" : { "$elemMatch" : { "OrderDate" : { "$ne" : { "$date" : "2008-10-23T23:00:00Z" } } } } } }
-            """);
+        // MQL not asserted: the Unspecified DateTime is converted to UTC through the host time zone, so the $date
+        // literal differs between machines (EF-491).
 #else
         // Fails: Not throwing expected translation failed exception from EF, but still throws EF-X002
         await AssertNoMultiCollectionQuerySupport(() => AssertQuery(
