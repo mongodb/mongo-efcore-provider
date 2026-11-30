@@ -396,6 +396,11 @@ public class BulkOperationsCommandTests(TemporaryDatabaseFixture database)
         // Nothing observable changes if that laziness regresses, so the only way to pin it is to drive the
         // logger extension directly with a thunk that counts its own invocations; a real ExecuteDelete cannot
         // tell the two apart.
+        //
+        // A spy belonging to another test, running in parallel on another flow, must not count as a listener
+        // here. Created inside Task.Run, it is not this test's current spy, which is the situation a concurrent
+        // test is in.
+        using var otherTestsSpy = Task.Run(DiagnosticSourceSpy.Create).GetAwaiter().GetResult();
         var collection = database.CreateCollection<Order>(
             nameof(Executing_events_do_not_render_the_command_when_nobody_is_listening));
         using var db = SingleEntityDbContext.Create(collection);
