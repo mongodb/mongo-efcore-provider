@@ -232,9 +232,10 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
         // Reaching that fallback at all takes a deliberately chosen shape. Ordinary setter values never get there:
         // instrumenting EvaluateToConstant across the whole bulk suite (ExecuteUpdateTests, BulkOperations*,
         // NorthwindBulkUpdatesMongoTest) showed every value arriving as an already-extracted query parameter or a
-        // ConstantExpression. Guid.NewGuid() is on EF's non-evaluatable list (EvaluatableExpressionFilter), and
+        // ConstantExpression. DateTime.UtcNow is on EF's non-evaluatable list (EvaluatableExpressionFilter), and
         // inside a *value lambda* EF10 leaves it in the tree instead of parameterizing it, so the setter value
-        // reaches the provider as a live MethodCallExpression -- verified by instrumentation on both EF9 and EF10.
+        // reaches the provider as a live expression. (Guid.NewGuid() and Random behave the same way but are refused
+        // in a setter value lambda -- see ExecuteUpdate_non_deterministic_setter_value_is_refused.)
         // (The value lambda ignores its parameter, so this stays a non-self-referencing setter and is evaluated
         // once per execution rather than per document; that pre-existing semantic is not what this test is about,
         // which is why it targets exactly one document.)
@@ -242,20 +243,20 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
         // Both calls below go through the same local function, so the two expression trees are identical, EF's
         // query cache serves the same compiled query, and the same Setter cache slot is hit twice. Because the
         // cache holds the compiled *delegate* rather than the evaluated *value*, the second execution must
-        // re-invoke Guid.NewGuid() and write a different value.
+        // re-read the clock and write a different value.
         Assert.Equal(1, RunUpdate());
         var first = ReadStatus();
         Assert.Equal(1, RunUpdate());
         var second = ReadStatus();
 
-        Assert.True(Guid.TryParse(first, out _), $"expected a Guid, got '{first}'");
-        Assert.True(Guid.TryParse(second, out _), $"expected a Guid, got '{second}'");
+        Assert.True(DateTime.TryParse(first, out _), $"expected a timestamp, got '{first}'");
+        Assert.True(DateTime.TryParse(second, out _), $"expected a timestamp, got '{second}'");
         Assert.NotEqual(first, second);
 
         int RunUpdate()
             => db.Entities
                 .Where(o => o.Quantity == 10)
-                .ExecuteUpdate(s => s.SetProperty(o => o.Status, o => Guid.NewGuid().ToString()));
+                .ExecuteUpdate(s => s.SetProperty(o => o.Status, o => DateTime.UtcNow.ToString("O")));
 
         // AsNoTracking so the second read is not answered from the change tracker with the first read's value.
         string ReadStatus()
@@ -511,6 +512,72 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
         Assert.Contains("SetProperty", AllMessages(ex));
     }
 #endif
+
+    // #70: a non-deterministic call in a setter value LAMBDA reads as a per-document value but would be evaluated once per execution
+    // and written to every matched document.
+    [Fact]
+    public void ExecuteUpdate_non_deterministic_setter_value_is_refused()
+    {
+        using var db = CreateSeededContext();
+
+        string Refused(Action update)
+        {
+            var ex = Assert.Throws<InvalidOperationException>(update);
+            Assert.Contains("once per execution, not once per document", AllMessages(ex));
+            return AllMessages(ex);
+        }
+
+        Assert.Contains("Guid.NewGuid", Refused(() =>
+            db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Status, o => Guid.NewGuid().ToString()))));
+        Assert.Contains("Guid.NewGuid", Refused(() =>
+            db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Status, o => o.Status + Guid.NewGuid()))));
+
+        // Also when the value reads the row (self-referencing path), and for each Random.Next overload.
+        Assert.Contains("Random.Next", Refused(() =>
+            db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Quantity, o => o.Quantity + Random.Shared.Next()))));
+        Assert.Contains("Random.Next", Refused(() =>
+            db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Quantity, o => Random.Shared.Next(10)))));
+        Assert.Contains("Random.Next", Refused(() =>
+            db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Quantity, o => Random.Shared.Next(1, 10)))));
+        Assert.Contains("DbFunctionsExtensions.Random", Refused(() =>
+            db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Quantity, o => (int)(EF.Functions.Random() * 10)))));
+
+        // A refused setter anywhere in the list refuses the whole update.
+        Refused(() => db.Entities.ExecuteUpdate(s => s
+            .SetProperty(o => o.Quantity, 1)
+            .SetProperty(o => o.Status, o => Guid.NewGuid().ToString())));
+
+        // Nothing was written.
+        Assert.Equal(0, db.Entities.Count(o => o.Status != "open" && o.Status != "closed"));
+        Assert.Equal(0, db.Entities.Count(o => o.Quantity == 1));
+    }
+
+    [Fact]
+    public async Task ExecuteUpdateAsync_non_deterministic_setter_value_is_refused()
+    {
+        using var db = CreateSeededContext();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => db.Entities.ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, o => Guid.NewGuid().ToString())));
+
+        Assert.Contains("Guid.NewGuid", AllMessages(ex));
+        Assert.Equal(0, db.Entities.Count(o => o.Status != "open" && o.Status != "closed"));
+    }
+
+    // A value written as a plain argument (not a lambda) reads as one value for every document, and on EF10+ is evaluated by the C#
+    // compiler before the provider sees it, so a call there is the same as a variable computed first. Accepted on every EF version.
+    [Fact]
+    public void ExecuteUpdate_setter_value_that_is_not_a_lambda_is_accepted()
+    {
+        using var db = CreateSeededContext();
+
+        var status = Guid.NewGuid().ToString();
+        Assert.Equal(3, db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Status, status)));
+        Assert.Equal(3, db.Entities.Count(o => o.Status == status));
+
+        Assert.Equal(3, db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Status, Guid.NewGuid().ToString())));
+        Assert.Equal(1, db.Entities.Select(o => o.Status).Distinct().Count());
+    }
 
     [Fact]
     public void ExecuteUpdate_targeting_unmapped_property_throws()

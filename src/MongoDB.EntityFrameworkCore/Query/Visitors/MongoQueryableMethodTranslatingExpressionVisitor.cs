@@ -490,6 +490,27 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
             isSelfReferencing = ParameterFinder.ContainsAny(value, propertySelector.Parameters);
         }
 
+        // A non-deterministic call (Guid.NewGuid, Random.Next, ...) in a value LAMBDA (`o => Guid.NewGuid().ToString()`) reads as a
+        // per-document value, but is evaluated once per execution, by the client-side compile-and-evaluate fallback or by the
+        // driver's partial evaluator, and written to every matched document. The non-lambda form
+        // (`SetProperty(o => o.Status, Guid.NewGuid().ToString())`) is not checked: it reads as one value, and on EF10+ the C# compiler
+        // evaluates it inside the caller's delegate, so the provider only ever sees the finished constant. Checking it on EF9 alone
+        // would make the same code behave differently per EF version. Only calls EF leaves in the tree reach this check:
+        // EF's evaluatable-expression filter keeps Guid.NewGuid, Random.Next and EF.Functions.Random, but turns
+        // Random.NextDouble/NextSingle/NextInt64 and Guid.CreateVersion7 into query parameters before the provider sees them.
+        if (IsQuotedLambda(valueExpression) && NonDeterministicCalls.FindFirst(value) is { } nonDeterministicCall)
+        {
+            AddTranslationErrorDetails(
+                $"The setter for '{property.DeclaringType.DisplayName()}.{property.Name}' calls "
+                + $"'{nonDeterministicCall.Method.DeclaringType!.Name}.{nonDeterministicCall.Method.Name}', which returns a different "
+                + "value on each call. A bulk update evaluates the setter value once per execution, not once per document, so every "
+                + "matched document would receive the same value. Evaluate the call before the update and pass the result in as a "
+                + "variable if one value for all documents is intended; a distinct value per document needs SaveChanges or one update "
+                + "per document.");
+            throw NonQueryTranslationFailed(
+                mongoQueryExpression.CapturedExpression?.Print(), TranslationErrorDetails);
+        }
+
         if (isSelfReferencing && property.GetTypeMapping().Converter != null)
         {
             AddTranslationErrorDetails(
