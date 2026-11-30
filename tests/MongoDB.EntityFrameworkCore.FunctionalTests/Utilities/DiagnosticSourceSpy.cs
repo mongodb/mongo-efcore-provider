@@ -27,8 +27,8 @@ namespace MongoDB.EntityFrameworkCore.FunctionalTests.Utilities;
 /// </summary>
 /// <remarks>
 /// Listeners are process-wide and FunctionalTests runs test collections in parallel, so only payloads written on the async flow that
-/// created the spy are recorded. <see cref="DiagnosticListener"/> writes synchronously on the caller's flow, so that is exactly the events
-/// raised by the creating test's own operations.
+/// created the spy are recorded, and the spy only reports itself as enabled on that flow. <see cref="DiagnosticListener"/> checks and
+/// writes synchronously on the caller's flow, so that is exactly the events raised by the creating test's own operations.
 /// </remarks>
 internal sealed class DiagnosticSourceSpy : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
 {
@@ -51,8 +51,10 @@ internal sealed class DiagnosticSourceSpy : IObserver<DiagnosticListener>, IObse
         return spy;
     }
 
+    // The predicate keeps IsEnabled flow-scoped too: without it, a live spy would tell every concurrent test that a
+    // DiagnosticSource subscriber is attached, defeating code that skips work when nobody is listening.
     void IObserver<DiagnosticListener>.OnNext(DiagnosticListener listener)
-        => _subscriptions.Add(listener.Subscribe(this));
+        => _subscriptions.Add(listener.Subscribe(this, (_, _, _) => ReferenceEquals(CurrentSpy.Value, this)));
 
     void IObserver<KeyValuePair<string, object?>>.OnNext(KeyValuePair<string, object?> value)
     {
