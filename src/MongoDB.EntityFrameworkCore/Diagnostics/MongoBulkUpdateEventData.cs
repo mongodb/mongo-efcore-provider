@@ -50,13 +50,13 @@ public class MongoBulkUpdateEventData : EventData
         long modifyCount,
         long? targetCount)
         : this(
-            eventDefinition, messageGenerator, elapsed, collectionNamespace, modifyCount, matchedCount: modifyCount, targetCount,
+            eventDefinition, messageGenerator, elapsed, collectionNamespace, modifyCount, targetCount, matchedCount: modifyCount,
             strategy: targetCount == null ? "SingleCommand" : "TwoPhase", command: null, logSensitiveData: false)
     {
     }
 
     /// <summary>
-    /// Constructs the event payload.
+    /// Constructs the event payload. The first six parameters are those of the original constructor, in the same order.
     /// </summary>
     /// <param name="eventDefinition">The event definition.</param>
     /// <param name="messageGenerator">A delegate that generates a log message for this event.</param>
@@ -68,13 +68,13 @@ public class MongoBulkUpdateEventData : EventData
     /// </param>
     /// <param name="collectionNamespace">The <see cref="CollectionNamespace"/> being operated upon.</param>
     /// <param name="modifyCount">The number of documents modified by this bulk update operation.</param>
-    /// <param name="matchedCount">
-    /// The number of documents matched — the value returned to the caller; <see cref="ModifyCount"/> is the
-    /// genuinely-modified subset.
-    /// </param>
     /// <param name="targetCount">
     /// For a two-phase bulk update — the number of documents identified in phase one to be updated by
     /// <c>_id</c>; <see langword="null" /> for a single-command bulk update.
+    /// </param>
+    /// <param name="matchedCount">
+    /// The number of documents matched — the value returned to the caller; <see cref="ModifyCount"/> is the
+    /// genuinely-modified subset.
     /// </param>
     /// <param name="strategy">
     /// The execution strategy used for this operation — <c>SingleCommand</c> for a single
@@ -93,8 +93,8 @@ public class MongoBulkUpdateEventData : EventData
         TimeSpan elapsed,
         CollectionNamespace collectionNamespace,
         long modifyCount,
-        long matchedCount,
         long? targetCount,
+        long matchedCount,
         string strategy,
         string? command,
         bool logSensitiveData)

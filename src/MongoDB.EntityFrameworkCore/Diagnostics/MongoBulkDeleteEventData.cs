@@ -55,7 +55,7 @@ public class MongoBulkDeleteEventData : EventData
     }
 
     /// <summary>
-    /// Constructs the event payload.
+    /// Constructs the event payload. The first six parameters are those of the original constructor, in the same order.
     /// </summary>
     /// <param name="eventDefinition">The event definition.</param>
     /// <param name="messageGenerator">A delegate that generates a log message for this event.</param>

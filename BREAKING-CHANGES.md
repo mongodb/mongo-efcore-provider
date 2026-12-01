@@ -147,11 +147,13 @@ Code that relied on a return value of 0 to tell that nothing changed should comp
 #### Old behavior
 
 - `Where` with `OrderBy`/`ThenBy`/`Distinct` was executed as a transactional two-phase operation.
-- A setter could target the primary key or the type discriminator.
+- A setter on the primary key was sent to the server, which rejected it (`MongoWriteException`). A setter on the type discriminator
+  was written, changing the type of every matched document.
 - `OfType<TDerived>()` was rejected, and a bulk operation on a derived-type `DbSet` was not scoped by the discriminator, so it affected
   every document in the hierarchy's collection.
 - `MongoBulkDeleteEventData`/`MongoBulkUpdateEventData` carried no strategy, command or matched count, one `Executing` event was raised per
-  operation, and the log message did not include the strategy or command.
+  operation, and the log message did not include the strategy or command. On the two-phase path `Elapsed` was measured from the start of
+  phase 2, and the `Executed` bulk update message reported only `Modified=...`.
 
 #### New behavior
 
@@ -162,8 +164,10 @@ Code that relied on a return value of 0 to tell that nothing changed should comp
 - `OfType<TDerived>()` is supported and scoped by the discriminator. A bulk operation on a derived-type `DbSet` is rejected
   (`InvalidOperationException`); query the root type and narrow it with `OfType<TDerived>()` instead.
 - The event data types gained `Strategy`, `Command` (redacted to `?` unless sensitive-data logging is on), `LogSensitiveData` and, for updates,
-  `MatchedCount`. The log message now reads `Strategy=..., Targets=..., Command=...`. A large two-phase operation raises one `Executing` event
-  per batch (each with its own `TargetCount`) and one `Executed` event. The old event data constructors are kept.
+  `MatchedCount`. The `Executing` log message now reads `Strategy=..., Targets=..., Command=...`, and the `Executed` bulk update message
+  adds `Matched=...`. A large two-phase operation raises one `Executing` event per batch (each with its own `TargetCount`) and one
+  `Executed` event. On the two-phase path `Elapsed` on both events is measured from before phase 1, so it includes the read that collects
+  the target ids. The old event data constructors are kept.
 
 The `MongoQueryContext` and `MongoQueryContextFactory` constructors gained an overload that takes the `Update`-category logger; the old
 constructors remain and resolve the logger themselves.

@@ -223,6 +223,7 @@ public class BulkOperationsEncryptionTests(TemporaryDatabaseFixture database)
 
         var after = RawDocuments(collectionName);
         AssertRawDocumentsUnchanged(before, after);
+        // The stored element names come from AutoEncryptionTestsBase.Patient: SSN is mapped to "ssn" by [BsonElement], Sequence keeps its name.
         Assert.All(after, raw => Assert.Equal(BsonType.Binary, raw["ssn"].BsonType));
         Assert.Equal(
             patients.Select(p => p.Sequence).OrderBy(x => x),

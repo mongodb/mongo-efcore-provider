@@ -146,8 +146,8 @@ public class MongoComplianceTest : ComplianceTestBase
         // Requires a whole new InheritanceModel fixture (Animal/Bird/Eagle/Kiwi/Plant/Country) that does not
         // exist anywhere in this project -- verified by listing SpecificationTests/Query/ directly (28 files:
         // 24 Northwind*, plus AdHocJsonQueryMongoTest.cs, VectorSearchMongoTest.cs, VectorSearchExactMongoTest.cs,
-        // and VectorSearchMongoTestBase.cs; none provides an entity-hierarchy fixture) -- see Task 20's
-        // assessment for the size of that gap. Even once built, Delete_where_using_hierarchy(_derived) and
+        // and VectorSearchMongoTestBase.cs; none provides an entity-hierarchy fixture) -- see EF-361 for the
+        // size of that gap. Even once built, Delete_where_using_hierarchy(_derived) and
         // Update_where_using_hierarchy(_derived) are cross-collection navigation subqueries over
         // Country.Animals, outside the supported single-collection subset regardless of the fixture. The
         // behaviour this suite's name is actually about -- a bulk operation honouring HasQueryFilter -- is

@@ -404,8 +404,8 @@ internal static class MongoLoggerUpdateExtensions
                 duration,
                 collectionNamespace,
                 modifyCount: 0,
-                matchedCount: 0,
                 targetCount: targetCount,
+                matchedCount: 0,
                 strategy: strategy,
                 command: command,
                 logSensitiveData: diagnostics.ShouldLogSensitiveData());
@@ -475,8 +475,8 @@ internal static class MongoLoggerUpdateExtensions
                 duration,
                 collectionNamespace,
                 modifyCount: modifyCount,
-                matchedCount: matchedCount,
                 targetCount: null,
+                matchedCount: matchedCount,
                 strategy: strategy,
                 command: null,
                 // This event never carries a command (see the Command doc on MongoBulkUpdateEventData), so there is
