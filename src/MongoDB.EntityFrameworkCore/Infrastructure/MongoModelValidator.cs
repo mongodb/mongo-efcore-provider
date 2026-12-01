@@ -210,14 +210,21 @@ public class MongoModelValidator : ModelValidator
             var property = entityType.GetProperties().FirstOrDefault(RowVersion.IsUnsupportedRowVersion);
             if (property != null)
             {
+                // A plain concurrency token is no way out on an owned entity: ValidateNoConcurrencyTokensOnOwnedEntities rejects it.
+                var advice = entityType.IsDocumentRoot()
+                    ? " Use one of those types, or use a plain IsConcurrencyToken (or [ConcurrencyCheck]) without IsRowVersion or" +
+                      " ValueGeneratedOnAddOrUpdate and change the value yourself."
+                    : " It also belongs to an owned entity, and concurrency tokens, including row versions, are only supported on the" +
+                      " document-root entity, where they guard the whole document including its owned entities. Configure the row" +
+                      " version on the document-root entity instead.";
+
                 throw new NotSupportedException(
                     PropertyOnEntity(property) +
                     " is configured as a row version (IsRowVersion, [Timestamp], or a concurrency token with ValueGeneratedOnAddOrUpdate)" +
                     $" but has type '{property.ClrType.ShortDisplayName()}'." +
                     $" The MongoDB provider can only generate row versions for {RowVersion.SupportedTypeDescription}," +
                     " so any other type would never change and conflicting updates would not be detected." +
-                    " Use one of those types, or use a plain IsConcurrencyToken (or [ConcurrencyCheck]) without IsRowVersion or" +
-                    " ValueGeneratedOnAddOrUpdate and change the value yourself.");
+                    advice);
             }
         }
     }
