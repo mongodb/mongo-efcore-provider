@@ -671,6 +671,10 @@ public static class MongoModelValidatorTests
         var ex = Assert.Throws<NotSupportedException>(() => db.Model);
         Assert.Contains($"'{nameof(GuidVersionOwned.Version)}'", ex.Message);
         Assert.Contains("row version", ex.Message);
+
+        // A plain concurrency token would be rejected on an owned entity too, so the message must not suggest one.
+        Assert.Contains("document-root entity", ex.Message);
+        Assert.DoesNotContain("plain IsConcurrencyToken", ex.Message);
     }
 
     [Fact]
@@ -683,6 +687,7 @@ public static class MongoModelValidatorTests
         var ex = Assert.Throws<NotSupportedException>(() => db.Model);
         Assert.Contains($"'{nameof(DateTimeTokenEntity.Stamp)}'", ex.Message);
         Assert.Contains("ValueGeneratedOnAddOrUpdate", ex.Message);
+        Assert.Contains("plain IsConcurrencyToken", ex.Message);
     }
 
     [Fact]
