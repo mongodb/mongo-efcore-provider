@@ -227,7 +227,7 @@ public class MongoDatabaseWrapper : Database
             var conflictingEntries = batch.Updates.Where(u => u.Model.ModelType == WriteModelType.DeleteOne && deletedVariance != 0
                                                               || u.Model.ModelType == WriteModelType.InsertOne
                                                               && insertedVariance != 0
-                                                              || u.Model.ModelType == WriteModelType.UpdateOne
+                                                              || u.IsUpdate
                                                               && modifiedVariance != 0).Select(u => u.Entry).ToList();
 
             throw new DbUpdateConcurrencyException(
@@ -236,7 +236,10 @@ public class MongoDatabaseWrapper : Database
                 conflictingEntries);
         }
 
-        return (int)(result.ModifiedCount + result.DeletedCount + result.InsertedCount);
+        // Updates and replaces are counted by the documents they matched, not the documents they changed (ModifiedCount leaves out
+        // one that already held the values written): that is what the check above treats as applied, and what the relational
+        // providers count (the matched row of an UPDATE that sets the values it already has).
+        return (int)(result.MatchedCount + result.DeletedCount + result.InsertedCount);
     }
 
     private bool ShouldUseImplicitTransaction(int operationCount)
