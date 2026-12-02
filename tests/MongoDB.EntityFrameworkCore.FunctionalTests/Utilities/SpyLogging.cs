@@ -43,6 +43,24 @@ internal class SpyLoggerProvider : ILoggerProvider
         var logger = Assert.Single(Loggers, s => s.Key == key).Value;
         return Assert.Single(logger.Records, log => log.EventId == eventId && log.Exception == null).Message;
     }
+
+    /// <summary>
+    /// Every message logged for <paramref name="eventId"/>, in the order they were logged. Use this — not
+    /// <see cref="GetLogMessageByEventId"/> — when the event can legitimately fire more than once for one
+    /// operation (e.g. <c>ExecutingBulkDelete</c>, which fires once per phase-2 batch), and when the number of
+    /// occurrences is itself what the test is pinning. <see cref="GetLogMessageByEventId"/> deliberately keeps
+    /// its <c>Assert.Single</c> behaviour, so that tests expecting exactly one occurrence still fail loudly on
+    /// an ambiguous match.
+    /// </summary>
+    public IReadOnlyList<string> GetLogMessagesByEventId(EventId eventId)
+    {
+        var key = eventId.Name[..eventId.Name.LastIndexOf('.')];
+        var logger = Assert.Single(Loggers, s => s.Key == key).Value;
+        return logger.Records
+            .Where(log => log.EventId == eventId && log.Exception == null)
+            .Select(log => log.Message)
+            .ToList();
+    }
 }
 
 internal class SpyLogger : ILogger
