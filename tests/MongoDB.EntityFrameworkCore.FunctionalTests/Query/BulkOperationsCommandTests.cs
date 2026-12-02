@@ -33,6 +33,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.Diagnostics;
@@ -267,20 +268,15 @@ public class BulkOperationsCommandTests(TemporaryDatabaseFixture database)
             database.CreateCollection<Order>(nameof(TwoPhaseDelete_command_is_gated_by_sensitive_data_logging), async, "closed"),
             sensitiveDataLogging: false,
             async db => await ExecuteTwoPhaseDeleteAsync(db, async),
-            e => e.TargetCount == 2 && e.DeleteCount == 0);
+            e => e.TargetCount == 2 && e.DeleteCount == 0 && e.Command != null);
         Assert.False(closed.LogSensitiveData);
         Assert.Equal("?", closed.Command);
-        // Finding 2's deterministic elapsed guard: under the pre-fix code the stopwatch was created inside
-        // DeleteByIds — i.e. after phase 1 (the id-harvesting read) had already run — so Executing's Elapsed was
-        // always effectively zero. A positive Elapsed on the *Executing* event (logged before phase 2 even runs)
-        // is only possible once phase 1's real round trip is included; no wall-clock threshold needed.
-        Assert.True(closed.Elapsed > TimeSpan.Zero);
 
         var open = await RunDeleteAndCaptureExecutingEventAsync(
             database.CreateCollection<Order>(nameof(TwoPhaseDelete_command_is_gated_by_sensitive_data_logging), async, "open"),
             sensitiveDataLogging: true,
             async db => await ExecuteTwoPhaseDeleteAsync(db, async),
-            e => e.TargetCount == 2 && e.DeleteCount == 0);
+            e => e.TargetCount == 2 && e.DeleteCount == 0 && e.Command != null);
         Assert.True(open.LogSensitiveData);
         Assert.NotNull(open.Command);
         // Phase 2's filter is always { _id: { $in: [...] } } — built from the harvested ids, not the
@@ -292,7 +288,6 @@ public class BulkOperationsCommandTests(TemporaryDatabaseFixture database)
         // sync-only) covers the async path: the pipeline is read from the driver provider's LoggedStages, which
         // ExecuteAsync populates separately from Execute.
         Assert.Contains("$project", open.Command);
-        Assert.True(open.Elapsed > TimeSpan.Zero);
 
         static async Task ExecuteTwoPhaseDeleteAsync(SingleEntityDbContext<Order> db, bool async)
         {
@@ -317,16 +312,15 @@ public class BulkOperationsCommandTests(TemporaryDatabaseFixture database)
             database.CreateCollection<Order>(nameof(TwoPhaseUpdate_command_is_gated_by_sensitive_data_logging), async, "closed"),
             sensitiveDataLogging: false,
             async db => await ExecuteTwoPhaseUpdateAsync(db, async),
-            e => e.TargetCount == 2 && e.MatchedCount == 0 && e.ModifyCount == 0);
+            e => e.TargetCount == 2 && e.MatchedCount == 0 && e.ModifyCount == 0 && e.Command != null);
         Assert.False(closed.LogSensitiveData);
         Assert.Equal("?", closed.Command);
-        Assert.True(closed.Elapsed > TimeSpan.Zero);
 
         var open = await RunUpdateAndCaptureExecutingEventAsync(
             database.CreateCollection<Order>(nameof(TwoPhaseUpdate_command_is_gated_by_sensitive_data_logging), async, "open"),
             sensitiveDataLogging: true,
             async db => await ExecuteTwoPhaseUpdateAsync(db, async),
-            e => e.TargetCount == 2 && e.MatchedCount == 0 && e.ModifyCount == 0);
+            e => e.TargetCount == 2 && e.MatchedCount == 0 && e.ModifyCount == 0 && e.Command != null);
         Assert.True(open.LogSensitiveData);
         Assert.NotNull(open.Command);
         Assert.Contains("_id", open.Command);
@@ -369,7 +363,9 @@ public class BulkOperationsCommandTests(TemporaryDatabaseFixture database)
 
         db.Entities.OrderBy(o => o.Quantity).Take(1).ExecuteDelete();
 
-        var executing = spyLogger.GetLogMessageByEventId(MongoEventId.ExecutingBulkDelete);
+        // A two-phase operation raises the Executing event twice: once for the ReadTargets round trip (no command of
+        // its own yet) and once for the WriteTargets batch that carries the by-_id filter with the pipeline.
+        var executing = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutingBulkDelete, "WriteTargets");
         Assert.Contains("Strategy=TwoPhase", executing);
         Assert.Contains("$project", executing);
 
@@ -381,10 +377,52 @@ public class BulkOperationsCommandTests(TemporaryDatabaseFixture database)
         // a discriminator before an OfType filter applies (see BuildIdDocumentQuery, and
         // BulkOperationsInheritanceTests.ExecuteDelete_with_OfType_phase1_query_carries_the_discriminator_filter_on_the_wire).
         var command = diagnosticSpy.Payloads.OfType<MongoBulkDeleteEventData>()
-            .Single(e => e.TargetCount == 1 && e.DeleteCount == 0).Command;
+            .Single(e => e.TargetCount == 1 && e.DeleteCount == 0 && e.Command != null).Command;
         Assert.NotNull(command);
         var phaseOnePipeline = BsonDocument.Parse(command)["phase1Pipeline"].AsBsonArray;
         Assert.Equal(new BsonDocument("$project", new BsonDocument("_id", 1)), phaseOnePipeline.Last());
+    }
+
+    // The server's error quotes the offending key ("dup key: { Quantity: 5 }"): like the command, it is logged only with sensitive logging on.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_bulk_update_logs_the_server_error_message_only_with_sensitive_logging(bool async)
+    {
+        foreach (var sensitive in new[] { false, true })
+        {
+            var (loggerFactory, spyLogger) = SpyLoggerProvider.Create();
+            var collection = database.CreateCollection<Order>(
+                nameof(Failed_bulk_update_logs_the_server_error_message_only_with_sensitive_logging) + async + sensitive);
+            collection.InsertMany(
+            [
+                new Order { _id = ObjectId.GenerateNewId(), Status = "open", Quantity = 1 },
+                new Order { _id = ObjectId.GenerateNewId(), Status = "open", Quantity = 2 }
+            ]);
+            collection.Indexes.CreateOne(
+                new CreateIndexModel<Order>(
+                    Builders<Order>.IndexKeys.Ascending(o => o.Quantity), new CreateIndexOptions { Unique = true }));
+            using var db = SingleEntityDbContext.Create(collection, loggerFactory, sensitiveDataLogging: sensitive);
+
+            await Assert.ThrowsAnyAsync<Exception>(
+                async () => _ = async
+                    ? await db.Entities.ExecuteUpdateAsync(s => s.SetProperty(o => o.Quantity, 5))
+                    : db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.Quantity, 5)));
+
+            var failed = spyLogger.GetLogMessageByEventId(MongoEventId.BulkUpdateFailed);
+            Assert.Equal(LogLevel.Error, spyLogger.GetLogRecordByEventId(MongoEventId.BulkUpdateFailed).LogLevel);
+            Assert.Contains("Bulk Update failed", failed);
+            Assert.Contains("Phase=Command", failed);
+            if (sensitive)
+            {
+                Assert.Contains("dup key", failed);
+            }
+            else
+            {
+                Assert.DoesNotContain("dup key", failed);
+                Assert.DoesNotContain("Quantity", failed);
+            }
+        }
     }
 
     [Fact]
@@ -409,10 +447,10 @@ public class BulkOperationsCommandTests(TemporaryDatabaseFixture database)
         var renderCount = 0;
 
         updateLogger.ExecutingBulkDelete(
-            TimeSpan.Zero, collection.CollectionNamespace, "TwoPhase", targetCount: 1,
+            TimeSpan.Zero, collection.CollectionNamespace, "TwoPhase", "Command", targetCount: 1,
             () => { renderCount++; return "{ }"; });
         updateLogger.ExecutingBulkUpdate(
-            TimeSpan.Zero, collection.CollectionNamespace, "TwoPhase", targetCount: 1,
+            TimeSpan.Zero, collection.CollectionNamespace, "TwoPhase", "Command", targetCount: 1,
             () => { renderCount++; return "{ }"; });
 
         Assert.Equal(0, renderCount);

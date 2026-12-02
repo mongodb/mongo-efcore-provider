@@ -19,6 +19,7 @@ using System;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using MongoDB.Driver;
+using MongoDB.EntityFrameworkCore.Storage;
 
 namespace MongoDB.EntityFrameworkCore.Diagnostics;
 
@@ -51,42 +52,24 @@ public class MongoBulkUpdateEventData : EventData
         long? targetCount)
         : this(
             eventDefinition, messageGenerator, elapsed, collectionNamespace, modifyCount, targetCount, matchedCount: modifyCount,
-            strategy: targetCount == null ? "SingleCommand" : "TwoPhase", command: null, logSensitiveData: false)
+            strategy: targetCount == null ? nameof(MongoBulkStrategy.SingleCommand) : nameof(MongoBulkStrategy.TwoPhase), command: null, logSensitiveData: false)
     {
     }
 
     /// <summary>
-    /// Constructs the event payload. The first six parameters are those of the original constructor, in the same order.
+    /// Constructs the event payload as it was before the phase was added. <see cref="Phase"/> is inferred from
+    /// <paramref name="strategy"/>: <c>Command</c> for <c>SingleCommand</c>, otherwise <c>WriteTargets</c>.
     /// </summary>
     /// <param name="eventDefinition">The event definition.</param>
     /// <param name="messageGenerator">A delegate that generates a log message for this event.</param>
-    /// <param name="elapsed">
-    /// For <c>SingleCommand</c>, the time since immediately before the <c>updateMany</c> call (so on the
-    /// <c>Executing</c> event this is effectively zero, and on <c>Executed</c> it is the driver round-trip time).
-    /// For <c>TwoPhase</c>, the time since immediately before the phase-1 <c>_id</c>-harvesting read — so both
-    /// the <c>Executing</c> and <c>Executed</c> events' elapsed include phase 1 as well as phase 2.
-    /// </param>
+    /// <param name="elapsed">The elapsed time (see <see cref="Elapsed"/>).</param>
     /// <param name="collectionNamespace">The <see cref="CollectionNamespace"/> being operated upon.</param>
-    /// <param name="modifyCount">The number of documents modified by this bulk update operation.</param>
-    /// <param name="targetCount">
-    /// For a two-phase bulk update — the number of documents identified in phase one to be updated by
-    /// <c>_id</c>; <see langword="null" /> for a single-command bulk update.
-    /// </param>
-    /// <param name="matchedCount">
-    /// The number of documents matched — the value returned to the caller; <see cref="ModifyCount"/> is the
-    /// genuinely-modified subset.
-    /// </param>
-    /// <param name="strategy">
-    /// The execution strategy used for this operation — <c>SingleCommand</c> for a single
-    /// <c>deleteMany</c>/<c>updateMany</c>, or <c>TwoPhase</c> for the transactional collect-<c>_id</c>s-then-act-by-<c>$in</c> path.
-    /// </param>
-    /// <param name="command">
-    /// The rendered MongoDB command for this operation, or <c>"?"</c> when sensitive-data logging is disabled.
-    /// A JSON document: the <c>updateMany</c> <c>filter</c> and <c>update</c>, preceded on the <c>TwoPhase</c>
-    /// path by <c>phase1Pipeline</c> — the aggregation pipeline phase one used to collect the target <c>_id</c>s.
-    /// <see langword="null" /> on the <c>Executed</c> event, which does not carry the command.
-    /// </param>
-    /// <param name="logSensitiveData">Whether sensitive-data logging was enabled when this event was raised.</param>
+    /// <param name="modifyCount">The number of documents whose stored values actually changed.</param>
+    /// <param name="targetCount">The target count (see <see cref="TargetCount"/>).</param>
+    /// <param name="matchedCount">The number of documents matched by the operation's filter.</param>
+    /// <param name="strategy">The execution strategy (see <see cref="Strategy"/>).</param>
+    /// <param name="command">The rendered command (see <see cref="Command"/>).</param>
+    /// <param name="logSensitiveData">Whether sensitive-data logging is on (see <see cref="LogSensitiveData"/>).</param>
     public MongoBulkUpdateEventData(
         EventDefinitionBase eventDefinition,
         Func<EventDefinitionBase, EventData, string> messageGenerator,
@@ -98,6 +81,56 @@ public class MongoBulkUpdateEventData : EventData
         string strategy,
         string? command,
         bool logSensitiveData)
+        : this(
+            eventDefinition, messageGenerator, elapsed, collectionNamespace, modifyCount, targetCount, matchedCount, strategy,
+            phase: strategy == nameof(MongoBulkStrategy.SingleCommand) ? MongoBulkPhase.Command : MongoBulkPhase.WriteTargets, command, logSensitiveData)
+    {
+    }
+
+    /// <summary>
+    /// Constructs the event payload. The first six parameters are those of the original constructor, in the same order.
+    /// </summary>
+    /// <param name="eventDefinition">The event definition.</param>
+    /// <param name="messageGenerator">A delegate that generates a log message for this event.</param>
+    /// <param name="elapsed">
+    /// The time since immediately before the database round trip this event describes began (see <see cref="Elapsed"/>).
+    /// </param>
+    /// <param name="collectionNamespace">The <see cref="CollectionNamespace"/> being operated upon.</param>
+    /// <param name="modifyCount">The number of documents whose stored values actually changed in this round trip.</param>
+    /// <param name="targetCount">The target count (see <see cref="TargetCount"/>).</param>
+    /// <param name="matchedCount">
+    /// The number of documents matched by this round trip's filter; <paramref name="modifyCount"/> is the genuinely-modified subset.
+    /// </param>
+    /// <param name="strategy">
+    /// The execution strategy used for this operation — <c>SingleCommand</c> for a single
+    /// <c>deleteMany</c>/<c>updateMany</c>, or <c>TwoPhase</c> for the transactional collect-<c>_id</c>s-then-act-by-<c>$in</c> path.
+    /// </param>
+    /// <param name="phase">
+    /// The database round trip this event describes: <c>Command</c> (the one server command of a <c>SingleCommand</c> operation),
+    /// <c>ReadTargets</c> (phase 1 of a <c>TwoPhase</c> operation, the read that collects the <c>_id</c> of every matching document) or
+    /// <c>WriteTargets</c> (phase 2, the write by <c>_id</c>, once per batch of ids).
+    /// </param>
+    /// <param name="command">
+    /// The rendered MongoDB command for this round trip, or <c>"?"</c> when sensitive-data logging is disabled.
+    /// A JSON document: the <c>updateMany</c> <c>filter</c> and <c>update</c>, preceded on the <c>TwoPhase</c>
+    /// path by <c>phase1Pipeline</c> — the aggregation pipeline phase one used to collect the target <c>_id</c>s.
+    /// <see langword="null" /> on the <c>Executed</c> event, which does not carry the command, and on the <c>Executing</c> event of the
+    /// <c>ReadTargets</c> phase (the pipeline is only known once that read has run; it is part of the command of the
+    /// <c>WriteTargets</c> events).
+    /// </param>
+    /// <param name="logSensitiveData">Whether sensitive-data logging was enabled when this event was raised.</param>
+    public MongoBulkUpdateEventData(
+        EventDefinitionBase eventDefinition,
+        Func<EventDefinitionBase, EventData, string> messageGenerator,
+        TimeSpan elapsed,
+        CollectionNamespace collectionNamespace,
+        long modifyCount,
+        long? targetCount,
+        long matchedCount,
+        string strategy,
+        string phase,
+        string? command,
+        bool logSensitiveData)
         : base(eventDefinition, messageGenerator)
     {
         Elapsed = elapsed;
@@ -106,15 +139,15 @@ public class MongoBulkUpdateEventData : EventData
         MatchedCount = matchedCount;
         TargetCount = targetCount;
         Strategy = strategy;
+        Phase = phase;
         Command = command;
         LogSensitiveData = logSensitiveData;
     }
 
     /// <summary>
-    /// For <c>SingleCommand</c>, the time since immediately before the <c>updateMany</c> call (so on the
-    /// <c>Executing</c> event this is effectively zero, and on <c>Executed</c> it is the driver round-trip time).
-    /// For <c>TwoPhase</c>, the time since immediately before the phase-1 <c>_id</c>-harvesting read — so both
-    /// the <c>Executing</c> and <c>Executed</c> events' <see cref="Elapsed"/> include phase 1 as well as phase 2.
+    /// The time since immediately before the database round trip this event describes began, so on the <c>Executing</c> event this is
+    /// effectively zero and on <c>Executed</c> it is that round trip's duration. Every round trip is timed separately: a two-phase
+    /// operation has one for the read that collects the target ids and one for each batch of ids written (see <see cref="Phase"/>).
     /// </summary>
     public TimeSpan Elapsed { get; }
 
@@ -124,30 +157,27 @@ public class MongoBulkUpdateEventData : EventData
     public CollectionNamespace CollectionNamespace { get; }
 
     /// <summary>
-    /// The number of documents modified by this bulk update operation.
+    /// The number of documents whose stored values actually changed in the round trip this event describes. Only meaningful on the
+    /// <c>Executed</c> event of a <c>Command</c> or <c>WriteTargets</c> round trip; it is 0 on <c>Executing</c> and on
+    /// <c>ReadTargets</c> events. A large two-phase operation is written in batches, each its own round trip with its own
+    /// <c>Executed</c> event: sum over the <c>WriteTargets</c> <c>Executed</c> events for the total.
     /// </summary>
     public long ModifyCount { get; }
 
     /// <summary>
-    /// The number of documents matched — the value returned to the caller; <see cref="ModifyCount"/> is the
-    /// genuinely-modified subset.
+    /// The number of documents matched by the round trip this event describes; <see cref="ModifyCount"/> is the genuinely-modified
+    /// subset. For a single-command update this is the value returned to the caller of <c>ExecuteUpdate</c>; for a two-phase update it is
+    /// the sum over the <c>WriteTargets</c> <c>Executed</c> events. Only meaningful on the <c>Executed</c> event of a <c>Command</c> or
+    /// <c>WriteTargets</c> round trip; it is 0 on <c>Executing</c> and on <c>ReadTargets</c> events.
     /// </summary>
     public long MatchedCount { get; }
 
     /// <summary>
-    /// For a two-phase bulk update — the number of target <c>_id</c>s in the <c>$in</c> filter of the single
-    /// command <em>this event describes</em>; <see langword="null" /> for a single-command bulk update.
+    /// For a two-phase bulk update: on the <c>Executed</c> event of the <c>ReadTargets</c> phase, the number of ids found (0 when nothing
+    /// matched, in which case no <c>WriteTargets</c> round trip follows); on the <c>WriteTargets</c> events, the number of ids in the
+    /// <c>$in</c> filter of the batch THIS round trip writes (phase 2 is written in batches of up to 50,000 ids inside one transaction).
+    /// <see langword="null" /> on the <c>Executing</c> event of the <c>ReadTargets</c> phase and for a single-command bulk update.
     /// </summary>
-    /// <remarks>
-    /// This is usually the total number of documents phase one identified, but not always: a two-phase operation
-    /// whose phase one collects more <c>_id</c>s than fit in one command (the provider caps them so the command
-    /// stays inside MongoDB's 16 MB BSON limit) is sent as several <c>updateMany</c> commands, and one
-    /// <c>ExecutingBulkUpdate</c> event is raised per command, each carrying <em>its own</em> batch's share here
-    /// rather than the phase-one total. So <c>N</c> <c>Executing</c> events pair with a single <c>Executed</c>
-    /// event, and it is the <c>Executed</c> event's <see cref="MatchedCount"/>/<see cref="ModifyCount"/> — not
-    /// any one <see cref="TargetCount"/> — that reports the operation as a whole. All such commands run inside
-    /// the one transaction phase one opened, so they commit or abort together.
-    /// </remarks>
     public long? TargetCount { get; }
 
     /// <summary>
@@ -157,10 +187,20 @@ public class MongoBulkUpdateEventData : EventData
     public string Strategy { get; }
 
     /// <summary>
-    /// The rendered MongoDB command for this operation, or <c>"?"</c> when sensitive-data logging is disabled.
-    /// A JSON document: the <c>updateMany</c> <c>filter</c> and <c>update</c>, preceded on the <c>TwoPhase</c>
-    /// path by <c>phase1Pipeline</c> — the aggregation pipeline phase one used to collect the target <c>_id</c>s.
-    /// <see langword="null" /> on the <c>Executed</c> event, which does not carry the command.
+    /// The database round trip this event describes: <c>Command</c> (the one server command of a <c>SingleCommand</c> operation),
+    /// <c>ReadTargets</c> (phase 1 of a <c>TwoPhase</c> operation, the read that collects the <c>_id</c> of every matching document) or
+    /// <c>WriteTargets</c> (phase 2, the write by <c>_id</c>, once per batch of ids). Each round trip raises its own <c>Executing</c>
+    /// event followed by exactly one <c>Executed</c> or failure event.
+    /// </summary>
+    public string Phase { get; }
+
+    /// <summary>
+    /// The rendered MongoDB command for this round trip (the filter, and for an update the update document), or <c>"?"</c> when
+    /// sensitive-data logging is disabled. A JSON document: the <c>updateMany</c> <c>filter</c> and <c>update</c>, preceded on the
+    /// <c>TwoPhase</c> path by <c>phase1Pipeline</c> — the aggregation pipeline phase one used to collect the target <c>_id</c>s.
+    /// <see langword="null" /> on the <c>Executed</c> event, which does not carry the command, and on the <c>Executing</c> event of the
+    /// <c>ReadTargets</c> phase (the pipeline is only known once that read has run; it is part of the command of the
+    /// <c>WriteTargets</c> events).
     /// </summary>
     /// <remarks>
     /// The <c>phase1Pipeline</c> value is JSON <c>null</c> when the pipeline the driver actually sent is not
