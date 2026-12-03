@@ -953,6 +953,13 @@ internal sealed partial class MongoExpressionTranslator
                 if (termNode is null && termExpr.Type == typeof(char))
                     return null; // a computed char (e.g. c.Text[0]) has no regex-term form
 
+                // A literal null term is known now: it matches nothing (as EF relational folds it to false), and
+                // its negation matches everything. Left alone it would lower to $indexOfCP/$strLenCP with a null
+                // operand, which the server rejects. A null parameter is the per-execution case, handled in
+                // MongoPipelineFactory.SerializeParameter.
+                if (termNode is MongoConstantExpression { Value: null })
+                    return new MongoConstantExpression(false, forSerialization: null);
+
                 if (termNode is null)
                 {
                     // Field-to-field (`c.ContactName.StartsWith(c.ContactName)`, as EF's All_top_level_column

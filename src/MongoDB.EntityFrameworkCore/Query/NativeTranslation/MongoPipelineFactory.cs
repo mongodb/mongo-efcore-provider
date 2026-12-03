@@ -979,10 +979,12 @@ internal sealed class MongoPipelineFactory
         // passes through verbatim. Matches MongoQueryLanguageRenderer.RenderRegex's constant branch.
         if (regexKind is not null)
         {
-            // A null term/pattern is only known per execution, after translation, so it can't fall back. Match nothing,
-            // as EF relational does for a NULL pattern (and as $regexMatch with a null regex does), rather than
-            // throwing from Regex.Escape (.NET would throw for a null Regex.IsMatch pattern too). "(?!)" can never
-            // match, so { $not: /(?!)/ } is the complement, matching every document.
+            // A null parameter is only known per execution, after translation, so it can't fall back (a literal null
+            // is folded earlier, in MongoExpressionTranslator). Match nothing rather than throwing from Regex.Escape.
+            // For StartsWith/EndsWith/Contains this is what EF relational does, and the negation matches every row. A
+            // null Regex.IsMatch pattern gets the same, but there EF's negated form returns no rows (NOT NULL is
+            // NULL) while this returns every row: a known divergence, pinned by NativeStringNullTermTests.
+            // "(?!)" can never match, so { $not: /(?!)/ } is the complement.
             if (rawValue is null)
                 return new BsonRegularExpression(MongoRegexPatternBuilder.NeverMatchPattern);
 
