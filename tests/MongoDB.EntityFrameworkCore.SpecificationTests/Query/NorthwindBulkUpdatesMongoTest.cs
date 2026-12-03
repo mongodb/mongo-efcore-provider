@@ -114,15 +114,15 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
 
     // ---- Out-of-subset shapes: run and assert the current failure mode (see // Fails: tags) ----
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; set operations unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; set operations unsupported EF-X016
     public override Task Delete_Concat(bool async)
         => AssertTranslationFailed(() => base.Delete_Concat(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; set operations unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; set operations unsupported EF-X016
     public override Task Delete_Except(bool async)
         => AssertTranslationFailed(() => base.Delete_Except(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; GroupBy unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; GroupBy unsupported EF-X016
     // Re-declares [ConditionalTheory] (without skip) to run past the upstream EF skip ("Issue#28525") so
     // the provider's rejection is still asserted (the upstream result-correctness bug never applies — we
     // throw first). The inherited [MemberData] still supplies the async data; re-declaring it here would
@@ -133,7 +133,7 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
         => AssertTranslationFailed(() => base.Delete_GroupBy_Where_Select(async));
 #pragma warning restore xUnit1003
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; GroupBy unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; GroupBy unsupported EF-X016
     // Re-declares [ConditionalTheory] (without skip) to run past the upstream EF skip ("Issue#26753");
     // the inherited [MemberData] supplies the async data, so xUnit1003 is suppressed (see above).
 #pragma warning disable xUnit1003
@@ -142,19 +142,19 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
         => AssertTranslationFailed(() => base.Delete_GroupBy_Where_Select_2(async));
 #pragma warning restore xUnit1003
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; set operations unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; set operations unsupported EF-X016
     public override Task Delete_Intersect(bool async)
         => AssertTranslationFailed(() => base.Delete_Intersect(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; SelectMany unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; SelectMany unsupported EF-X016
     public override Task Delete_SelectMany(bool async)
         => AssertTranslationFailed(() => base.Delete_SelectMany(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; SelectMany unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; SelectMany unsupported EF-X016
     public override Task Delete_SelectMany_subquery(bool async)
         => AssertTranslationFailed(() => base.Delete_SelectMany_subquery(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; set operations unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; set operations unsupported EF-X016
     public override Task Delete_Union(bool async)
         => AssertTranslationFailed(() => base.Delete_Union(async));
 
@@ -185,75 +185,75 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
     public override Task Delete_Where_Take(bool async)
         => base.Delete_Where_Take(async);
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; cross-document navigation predicates unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; cross-document navigation predicates unsupported EF-X016
     public override Task Delete_Where_optional_navigation_predicate(bool async)
         => AssertTranslationFailed(() => base.Delete_Where_optional_navigation_predicate(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; GroupBy unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; GroupBy unsupported EF-X016
     public override Task Delete_Where_predicate_with_GroupBy_aggregate(bool async)
         => AssertTranslationFailed(() => base.Delete_Where_predicate_with_GroupBy_aggregate(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; GroupBy unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; GroupBy unsupported EF-X016
     public override Task Delete_Where_predicate_with_GroupBy_aggregate_2(bool async)
         => AssertTranslationFailed(() => base.Delete_Where_predicate_with_GroupBy_aggregate_2(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; cross-document navigation predicates unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; cross-document navigation predicates unsupported EF-X016
     public override Task Delete_Where_using_navigation(bool async)
         => AssertTranslationFailed(() => base.Delete_Where_using_navigation(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; cross-document navigation predicates unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; cross-document navigation predicates unsupported EF-X016
     public override Task Delete_Where_using_navigation_2(bool async)
         => AssertTranslationFailed(() => base.Delete_Where_using_navigation_2(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; non-entity projection sources unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; non-entity projection sources unsupported EF-X016
     public override Task Delete_non_entity_projection(bool async)
         => AssertTranslationFailed(() => base.Delete_non_entity_projection(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; non-entity projection sources unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; non-entity projection sources unsupported EF-X016
     public override Task Delete_non_entity_projection_2(bool async)
         => AssertTranslationFailed(() => base.Delete_non_entity_projection_2(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; non-entity projection sources unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; non-entity projection sources unsupported EF-X016
     public override Task Delete_non_entity_projection_3(bool async)
         => AssertTranslationFailed(() => base.Delete_non_entity_projection_3(async));
 
 #if EF10 || EF11
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Delete_with_LeftJoin(bool async)
         => AssertTranslationFailed(() => base.Delete_with_LeftJoin(async));
 #endif
 
 #if EF10 || EF11
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Delete_with_LeftJoin_via_flattened_GroupJoin(bool async)
         => AssertTranslationFailed(() => base.Delete_with_LeftJoin_via_flattened_GroupJoin(async));
 #endif
 
 #if EF10 || EF11
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Delete_with_RightJoin(bool async)
         => AssertTranslationFailed(() => base.Delete_with_RightJoin(async));
 #endif
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Delete_with_cross_apply(bool async)
         => AssertTranslationFailed(() => base.Delete_with_cross_apply(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Delete_with_cross_join(bool async)
         => AssertTranslationFailed(() => base.Delete_with_cross_join(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Delete_with_join(bool async)
         => AssertTranslationFailed(() => base.Delete_with_join(async));
 
 #if EF9
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Delete_with_left_join(bool async)
         => AssertTranslationFailed(() => base.Delete_with_left_join(async));
 #endif
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Delete_with_outer_apply(bool async)
         => AssertTranslationFailed(() => base.Delete_with_outer_apply(async));
 
@@ -261,11 +261,11 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
     public override Task Update_Concat_set_constant(bool async)
         => Assert.ThrowsAnyAsync<Exception>(() => base.Update_Concat_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; set operations unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; set operations unsupported EF-X016
     public override Task Update_Except_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_Except_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; set operations unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; set operations unsupported EF-X016
     public override Task Update_Intersect_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_Intersect_set_constant(async));
 
@@ -293,15 +293,15 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
     public override Task Update_Where_GroupBy_aggregate_set_constant(bool async)
         => AssertNoMultiCollectionQuerySupport(() => base.Update_Where_GroupBy_aggregate_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_Where_Join_set_property_from_joined_single_result_scalar(bool async)
         => AssertTranslationFailed(() => base.Update_Where_Join_set_property_from_joined_single_result_scalar(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_Where_Join_set_property_from_joined_single_result_table(bool async)
         => AssertTranslationFailed(() => base.Update_Where_Join_set_property_from_joined_single_result_table(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_Where_Join_set_property_from_joined_table(bool async)
         => AssertTranslationFailed(() => base.Update_Where_Join_set_property_from_joined_table(async));
 
@@ -320,11 +320,11 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
     public override Task Update_Where_OrderBy_set_constant(bool async)
         => base.Update_Where_OrderBy_set_constant(async);
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; SelectMany unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; SelectMany unsupported EF-X016
     public override Task Update_Where_SelectMany_set_null(bool async)
         => AssertTranslationFailed(() => base.Update_Where_SelectMany_set_null(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; SelectMany unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; SelectMany unsupported EF-X016
     public override Task Update_Where_SelectMany_subquery_set_null(bool async)
         => AssertTranslationFailed(() => base.Update_Where_SelectMany_subquery_set_null(async));
 
@@ -345,15 +345,15 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
         => base.Update_Where_set_nullable_int_constant_via_discard_lambda(async);
 #endif
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; cross-document navigation predicates unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; cross-document navigation predicates unsupported EF-X016
     public override Task Update_Where_using_navigation_2_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_Where_using_navigation_2_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; cross-document navigation predicates unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; cross-document navigation predicates unsupported EF-X016
     public override Task Update_Where_using_navigation_set_null(bool async)
         => AssertTranslationFailed(() => base.Update_Where_using_navigation_set_null(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; multiple-collection updates unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; multiple-collection updates unsupported EF-X016
     public override Task Update_multiple_tables_throws(bool async)
         => AssertTranslationFailed(() => base.Update_multiple_tables_throws(async));
 
@@ -377,34 +377,34 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
 #endif
 
 #if EF10 || EF11
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_PK_pushdown_and_join_and_multiple_setters(bool async)
         => AssertTranslationFailed(() => base.Update_with_PK_pushdown_and_join_and_multiple_setters(async));
 #endif
 
 #if EF10 || EF11
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_RightJoin(bool async)
         => AssertTranslationFailed(() => base.Update_with_RightJoin(async));
 #endif
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_cross_apply_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_with_cross_apply_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_cross_join_cross_apply_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_with_cross_join_cross_apply_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_cross_join_left_join_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_with_cross_join_left_join_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_cross_join_outer_apply_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_with_cross_join_outer_apply_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_cross_join_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_with_cross_join_set_constant(async));
 
@@ -423,16 +423,16 @@ public class NorthwindBulkUpdatesMongoTest : NorthwindBulkUpdatesTestBase<Northw
         => Assert.ThrowsAnyAsync<Exception>(() => base.Update_with_join_set_constant(async));
 
 #if EF9
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_left_join_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_with_left_join_set_constant(async));
 #endif
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_outer_apply_set_constant(bool async)
         => AssertTranslationFailed(() => base.Update_with_outer_apply_set_constant(async));
 
-    // Fails: ExecuteUpdate/ExecuteDelete source restricted to a Where predicate; joins / correlated subqueries unsupported EF-X016
+    // Fails: bulk source outside the single-collection subset; joins / correlated subqueries unsupported EF-X016
     public override Task Update_with_two_inner_joins(bool async)
         => AssertTranslationFailed(() => base.Update_with_two_inner_joins(async));
 

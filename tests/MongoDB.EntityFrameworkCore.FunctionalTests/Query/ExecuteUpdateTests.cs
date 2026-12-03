@@ -387,8 +387,10 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
         Assert.Equal(0, db.Entities.Count(o => o.Status == "archived"));
     }
 
-    [Fact]
-    public void ExecuteUpdate_two_phase_with_an_invalid_setter_fails_before_starting_a_transaction()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteUpdate_two_phase_with_an_invalid_setter_fails_before_starting_a_transaction(bool async)
     {
         // The brief's suggested shape -- SetProperty(o => o._id, ...) -- does NOT discriminate: a primary-key
         // setter target is rejected by MongoQueryableMethodTranslatingExpressionVisitor.BuildSetter during LINQ
@@ -404,8 +406,10 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
         // before the fix, RunInBulkTransaction's AutoTransactionBehavior.Never check throws (mentioning
         // "AutoTransactionBehavior") before body() -- and therefore BuildUpdate -- ever runs; after the fix,
         // BuildUpdate is hoisted ahead of RunInBulkTransaction, so the setter error surfaces first. This shape
-        // is used here instead so the test actually discriminates.
-        var collection = database.CreateCollection<Employee>();
+        // is used here instead so the test actually discriminates. ExecuteTwoPhaseUpdate and ExecuteTwoPhaseUpdateAsync
+        // each hoist BuildUpdate separately, so both are covered.
+        var collection = database.CreateCollection<Employee>(
+            nameof(ExecuteUpdate_two_phase_with_an_invalid_setter_fails_before_starting_a_transaction), async);
         using var db = SingleEntityDbContext.Create(collection, ConfigureSelfReferencingNavigationModel);
         db.Database.AutoTransactionBehavior = AutoTransactionBehavior.Never;
 
@@ -415,9 +419,13 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
 
         // AutoTransactionBehavior.Never makes transaction startup impossible, so if the setter is validated
         // first the message must be about the setter, not about transactions.
-        var ex = Assert.Throws<InvalidOperationException>(
-            () => db.Entities.OrderBy(e => e.Rank).Take(1)
-                .ExecuteUpdate(s => s.SetProperty(e => e.Rank, e => e.DirectReports.Max(r => r.Rank))));
+        var ex = async
+            ? await Assert.ThrowsAsync<InvalidOperationException>(
+                () => db.Entities.OrderBy(e => e.Rank).Take(1)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.Rank, e => e.DirectReports.Max(r => r.Rank))))
+            : Assert.Throws<InvalidOperationException>(
+                () => db.Entities.OrderBy(e => e.Rank).Take(1)
+                    .ExecuteUpdate(s => s.SetProperty(e => e.Rank, e => e.DirectReports.Max(r => r.Rank))));
 
         Assert.Contains("more than one", ex.Message);
         Assert.DoesNotContain("AutoTransactionBehavior", ex.Message);

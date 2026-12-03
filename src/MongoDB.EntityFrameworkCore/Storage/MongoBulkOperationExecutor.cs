@@ -716,6 +716,12 @@ internal static class MongoBulkOperationExecutor
     // for this message; there is no separate check on the error code. Match conservatively, on message content
     // rather than on error code alone, so unrelated failures — including other IllegalOperation errors raised
     // inside a transaction — propagate untouched.
+    //
+    // Earlier releases also matched any MongoCommandException with code 20. Checked against standalone mongod 5.0,
+    // 6.0, 7.0 and 8.0: a two-phase ExecuteUpdate/ExecuteDelete always fails at shape (1), because the driver refuses
+    // StartTransaction on a standalone before sending anything; and every command the server itself rejects for
+    // carrying a transaction number (insert, find and update in a transaction, a retryable write) fails with code 20
+    // and the shape (2) message. So no standalone rejection depends on the bare code-20 match.
     internal static bool IsTransactionsUnsupported(Exception exception)
         => (exception is MongoException
             && exception.Message.Contains("Transaction numbers are only allowed", StringComparison.Ordinal))

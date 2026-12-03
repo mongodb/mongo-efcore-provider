@@ -168,18 +168,9 @@ public class MongoComplianceTest : ComplianceTestBase
 #else
         typeof(Microsoft.EntityFrameworkCore.BulkUpdates.InheritanceBulkUpdatesTestBase<>),
 #endif
-        // Read all 11 cases individually rather than assuming a single reason covers the suite: 8 of them
-        // (Delete_aggregate_root_when_eager_loaded_owned_collection,
-        // Delete_with_owned_collection_and_non_natively_translatable_query,
-        // Delete_aggregate_root_when_table_sharing_with_owned, Replace_ColumnExpression_in_column_setter,
-        // Update_non_owned_property_on_entity_with_owned(2), Update_non_owned_property_on_entity_with_owned_in_join,
-        // Update_owned_and_non_owned_properties_with_table_sharing) use an OwnsOne/OwnsMany owned-collection
-        // or table-sharing model with no document-model equivalent here. The remaining 3
-        // (Delete_entity_with_auto_include, Delete_predicate_based_on_optional_navigation,
-        // Update_with_alias_uniquification_in_setter_subquery) use plain (non-owned) two-entity models with a
-        // reference/collection navigation -- AutoInclude, a predicate reaching through a navigation, and a
-        // Sum() subquery over a related collection in the setter, respectively -- so they are out of scope
-        // for the ordinary cross-collection-navigation reason instead, not the owned/table-sharing one.
+        // Excluded: each of its cases builds its own model, and none fits this provider. Most use owned collections or
+        // table sharing, which have no document-model equivalent; the rest (auto-include, a predicate through a navigation,
+        // a setter subquery over a related collection) need cross-collection navigations.
         typeof(Microsoft.EntityFrameworkCore.BulkUpdates.NonSharedModelBulkUpdatesTestBase),
         // NorthwindBulkUpdatesTestBase is now implemented by NorthwindBulkUpdatesMongoTest: the supported
         // single-collection Where-scoped scalar cases, as well as OrderBy/Distinct-scoped cases (which do not
