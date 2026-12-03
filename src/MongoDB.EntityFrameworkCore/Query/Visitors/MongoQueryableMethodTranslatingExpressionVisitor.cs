@@ -385,12 +385,6 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
     }
 #endif
 
-    /// <summary>
-    /// Parses a single <c>SetProperty(selector, value)</c> into a <see cref="MongoNonQueryExpression.Setter"/>.
-    /// The selector must target a mapped root scalar property of the entity; the value is classified as
-    /// self-referencing (references the entity) or a constant. Unsupported targets (owned / navigation /
-    /// unmapped) produce EF's canonical non-query translation failure.
-    /// </summary>
     // Resolves a setter target. The lambda parameter is typed by the source's element type, so after OfType<Cat>() it is the
     // derived type and a property declared only there is a valid target. The two-phase path then scopes the write to that type.
     // The key/discriminator guards still run against the root.
@@ -406,6 +400,12 @@ internal sealed class MongoQueryableMethodTranslatingExpressionVisitor : Queryab
         return derivedType == null ? null : find(derivedType);
     }
 
+    /// <summary>
+    /// Parses a single <c>SetProperty(selector, value)</c> into a <see cref="MongoNonQueryExpression.Setter"/>.
+    /// The selector must target a mapped root scalar property of the entity; the value is classified as
+    /// self-referencing (references the entity) or a constant. Unsupported targets (owned / navigation /
+    /// unmapped) produce EF's canonical non-query translation failure.
+    /// </summary>
     private MongoNonQueryExpression.Setter BuildSetter(
         MongoQueryExpression mongoQueryExpression,
         LambdaExpression propertySelector,
