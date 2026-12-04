@@ -29,7 +29,8 @@ namespace MongoDB.EntityFrameworkCore.UnitTests.Storage;
 /// <summary>
 /// An entity removed and another added with the same primary key in one <c>SaveChanges</c> is saved as one
 /// <c>ReplaceOne</c> (EF-490). These tests build the pair in a change tracker and look at the write and its filter that
-/// <see cref="MongoUpdate"/> makes of it.
+/// <see cref="MongoUpdate"/> makes of it, and at where <see cref="MongoUniqueValueOrderer"/> puts it among the other
+/// updates of the collection.
 /// </summary>
 public class MongoUpdateReplaceTests : IDisposable
 {
@@ -47,6 +48,7 @@ public class MongoUpdateReplaceTests : IDisposable
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            modelBuilder.Entity<Item>().HasIndex(i => i.Code).IsUnique();
             modelBuilder.Entity<Item>().Property(i => i.Version).IsConcurrencyToken();
         }
     }
@@ -74,6 +76,19 @@ public class MongoUpdateReplaceTests : IDisposable
         _db.Add(replacement);
         return Assert.Single(MongoUpdate.CreateAll([EntryFor(replacement)]));
     }
+
+    /// <summary>Loads (attaches) an item with <paramref name="from"/> and changes its code to <paramref name="to"/>.</summary>
+    private MongoUpdate ChangeCode(string? from, string? to)
+    {
+        var item = new Item { Id = Guid.NewGuid(), Code = from };
+        _db.Attach(item);
+        item.Code = to;
+        _db.ChangeTracker.DetectChanges();
+        return Assert.Single(MongoUpdate.CreateAll([EntryFor(item)]));
+    }
+
+    private MongoUpdate ReplaceCode(string? from, string? to)
+        => Replace(new Item { Id = Guid.NewGuid(), Code = from }, new Item { Code = to });
 
     [Fact]
     public void An_added_entry_paired_with_a_deleted_one_is_a_replace_of_the_deleted_ones_document()
@@ -136,5 +151,65 @@ public class MongoUpdateReplaceTests : IDisposable
         Assert.Equal(WriteModelType.UpdateOne, update.Model.ModelType);
         Assert.True(update.IsUpdate);
         Assert.Null(update.Replaced);
+    }
+
+    [Fact]
+    public void A_replace_that_frees_a_value_goes_before_the_update_that_takes_it()
+    {
+        var takes = ChangeCode("x", "a");
+        var frees = ReplaceCode("a", "b");
+
+        Assert.Equal([frees, takes], MongoUniqueValueOrderer.Order([takes, frees]));
+    }
+
+    [Fact]
+    public void A_replace_that_takes_a_value_goes_after_the_update_that_frees_it()
+    {
+        var takes = ReplaceCode("x", "b");
+        var frees = ChangeCode("b", "c");
+
+        Assert.Equal([frees, takes], MongoUniqueValueOrderer.Order([takes, frees]));
+    }
+
+    [Fact]
+    public void A_value_a_replace_keeps_is_neither_freed_nor_taken()
+    {
+        // The replaced document holds "a" before and after, so the update that takes "a" has no reason to wait for it (and
+        // would collide whichever came first): the order is left as given, where treating it as freed would put the replace
+        // first.
+        var update = ChangeCode("x", "a");
+        var keeps = ReplaceCode("a", "a");
+
+        Assert.Equal([update, keeps], MongoUniqueValueOrderer.Order([update, keeps]));
+    }
+
+    [Fact]
+    public void A_replace_that_takes_a_value_frees_nothing_for_a_null_it_replaces()
+    {
+        // null is not a value to conflict on: the update that frees "b" still goes first.
+        var takes = ReplaceCode(null, "b");
+        var frees = ChangeCode("b", "c");
+
+        Assert.Equal([frees, takes], MongoUniqueValueOrderer.Order([takes, frees]));
+    }
+
+    [Fact]
+    public void A_replace_to_null_still_frees_its_old_value()
+    {
+        var takes = ChangeCode("x", "a");
+        var frees = ReplaceCode("a", null);
+
+        Assert.Equal([frees, takes], MongoUniqueValueOrderer.Order([takes, frees]));
+    }
+
+    [Fact]
+    public void A_replace_and_an_update_that_swap_values_keep_their_order()
+    {
+        // A cycle cannot be ordered: the server reports the duplicate key, as for two updates that swap values.
+        var replace = ReplaceCode("a", "b");
+        var update = ChangeCode("b", "a");
+
+        Assert.Equal([replace, update], MongoUniqueValueOrderer.Order([replace, update]));
+        Assert.Equal([update, replace], MongoUniqueValueOrderer.Order([update, replace]));
     }
 }
