@@ -233,6 +233,8 @@ For a value that differs per document, load the entities and set the property in
 - `MongoBulkDeleteEventData`/`MongoBulkUpdateEventData` carried no strategy, command or matched count, one `Executing` event was raised per
   operation, and the log message did not include the strategy or command. On the two-phase path `Elapsed` was measured from the start of
   phase 2, and the `Executed` bulk update message reported only `Modified=...`.
+- No event was raised for the read that collects the target ids of a two-phase operation, none when an operation failed (only the `Executing`
+  event was raised), and none when a two-phase operation found no targets.
 
 #### New behavior
 
@@ -251,9 +253,8 @@ For a value that differs per document, load the entities and set the property in
   single-command operation; for a two-phase operation `ReadTargets` (the read that collects the `_id` of every target; its `Executed` event
   reports the ids found in `TargetCount`) and then `WriteTargets` once per batch of up to 50,000 ids. A two-phase operation that finds no
   targets raises only the `ReadTargets` pair. `Elapsed`, `DeleteCount`, `MatchedCount`, `ModifyCount` and `TargetCount` describe that one
-  round trip, not the whole operation: sum the `WriteTargets` `Executed` events for the totals. Previously a two-phase operation raised one
-  `Executing` event per batch and a single `Executed` event with the totals, `Elapsed` spanned both phases, and nothing was raised when an
-  operation failed or found no targets. A failure to commit the transaction of a two-phase operation is not a bulk round trip; it is reported
+  round trip, not the whole operation: sum the `WriteTargets` `Executed` events for the totals. Previously a two-phase operation raised a
+  single `Executing`/`Executed` pair for the whole operation, with `Elapsed` measured from the start of phase 2. A failure to commit the transaction of a two-phase operation is not a bulk round trip; it is reported
   by `MongoEventId.TransactionError`.
 - Each round trip is reported as it completes, so the `Executed` events of batches that succeeded before a later round trip failed have
   already been raised when the failure event arrives, and their writes are rolled back with the transaction: do not total the counts of an
