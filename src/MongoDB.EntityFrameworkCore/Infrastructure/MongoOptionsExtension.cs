@@ -54,6 +54,7 @@ public class MongoOptionsExtension : IDbContextOptionsExtension
         KeyVaultNamespace = copyFrom.KeyVaultNamespace;
         KmsProviders = copyFrom.KmsProviders;
         QueryableEncryptionSchemaMode = copyFrom.QueryableEncryptionSchemaMode;
+        AllowNonUtcDateTimes = copyFrom.AllowNonUtcDateTimes;
     }
 
     /// <summary>
@@ -225,6 +226,27 @@ public class MongoOptionsExtension : IDbContextOptionsExtension
     }
 
     /// <summary>
+    /// Whether <see cref="DateTime"/> values with <see cref="DateTimeKind.Unspecified"/> or <see cref="DateTimeKind.Local"/>
+    /// are converted to UTC through the host's local time zone when stored, instead of being rejected.
+    /// </summary>
+    public bool AllowNonUtcDateTimes { get; private set; }
+
+    /// <summary>
+    /// Specify whether <see cref="DateTime"/> values that are not <see cref="DateTimeKind.Utc"/> are accepted.
+    /// </summary>
+    /// <param name="allowNonUtcDateTimes">
+    /// <see langword="true"/> to convert <see cref="DateTimeKind.Unspecified"/> and <see cref="DateTimeKind.Local"/> values
+    /// to UTC through the host's local time zone; <see langword="false"/> (the default) to throw for them.
+    /// </param>
+    /// <returns>The <see cref="MongoOptionsExtension"/> to continue chaining configuration.</returns>
+    public virtual MongoOptionsExtension WithAllowNonUtcDateTimes(bool allowNonUtcDateTimes)
+    {
+        var clone = Clone();
+        clone.AllowNonUtcDateTimes = allowNonUtcDateTimes;
+        return clone;
+    }
+
+    /// <summary>
     /// Clones the current <see cref="MongoOptionsExtension"/>.
     /// </summary>
     /// <returns>A new clone.</returns>
@@ -273,7 +295,7 @@ public class MongoOptionsExtension : IDbContextOptionsExtension
         /// <inheritdoc/>
         public override int GetServiceProviderHashCode()
         {
-            _serviceProviderHash ??= HashCode.Combine(Extension.ConnectionString, Extension.DatabaseName);
+            _serviceProviderHash ??= HashCode.Combine(Extension.ConnectionString, Extension.DatabaseName, Extension.AllowNonUtcDateTimes);
             return _serviceProviderHash.Value;
         }
 
@@ -284,7 +306,8 @@ public class MongoOptionsExtension : IDbContextOptionsExtension
                && Extension.MongoClient == otherInfo.Extension.MongoClient
                && (Extension.ClientSettings == otherInfo.Extension.ClientSettings ||
                    Extension.ClientSettings != null && Extension.ClientSettings.Equals(otherInfo.Extension.ClientSettings))
-               && Extension.DatabaseName == otherInfo.Extension.DatabaseName;
+               && Extension.DatabaseName == otherInfo.Extension.DatabaseName
+               && Extension.AllowNonUtcDateTimes == otherInfo.Extension.AllowNonUtcDateTimes;
 
         /// <inheritdoc/>
         public override void PopulateDebugInfo(IDictionary<string, string> debugInfo)
@@ -293,6 +316,7 @@ public class MongoOptionsExtension : IDbContextOptionsExtension
             AddDebugInfo(debugInfo, nameof(MongoClient), Extension.MongoClient);
             AddDebugInfo(debugInfo, nameof(ClientSettings), Extension.ClientSettings);
             AddDebugInfo(debugInfo, nameof(DatabaseName), Extension.DatabaseName);
+            AddDebugInfo(debugInfo, nameof(AllowNonUtcDateTimes), Extension.AllowNonUtcDateTimes);
         }
 
         /// <inheritdoc/>
