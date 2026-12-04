@@ -22,6 +22,7 @@ using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.Extensions;
+using MongoDB.EntityFrameworkCore.Serializers;
 using MongoDB.EntityFrameworkCore.Storage;
 
 namespace MongoDB.EntityFrameworkCore.UnitTests.Storage;
@@ -74,7 +75,7 @@ public class MongoUpdateReplaceTests : IDisposable
         _db.Attach(stored);
         _db.Remove(stored);
         _db.Add(replacement);
-        return Assert.Single(MongoUpdate.CreateAll([EntryFor(replacement)]));
+        return Assert.Single(MongoUpdate.CreateAll([EntryFor(replacement)], new BsonSerializerFactory()));
     }
 
     /// <summary>Loads (attaches) an item with <paramref name="from"/> and changes its code to <paramref name="to"/>.</summary>
@@ -129,7 +130,8 @@ public class MongoUpdateReplaceTests : IDisposable
     [Fact]
     public void An_added_entry_alone_is_an_insert_and_has_nothing_replaced()
     {
-        var update = Assert.Single(MongoUpdate.CreateAll([EntryFor(_db.Add(new Item { Id = Guid.NewGuid() }).Entity)]));
+        var update = Assert.Single(
+            MongoUpdate.CreateAll([EntryFor(_db.Add(new Item { Id = Guid.NewGuid() }).Entity)], new BsonSerializerFactory()));
 
         Assert.Equal(WriteModelType.InsertOne, update.Model.ModelType);
         Assert.False(update.IsUpdate);
@@ -146,7 +148,7 @@ public class MongoUpdateReplaceTests : IDisposable
         var updated = new Item { Id = stored.Id, Code = "new" };
         _db.Update(updated);
 
-        var update = Assert.Single(MongoUpdate.CreateAll([EntryFor(updated)]));
+        var update = Assert.Single(MongoUpdate.CreateAll([EntryFor(updated)], new BsonSerializerFactory()));
 
         Assert.Equal(WriteModelType.UpdateOne, update.Model.ModelType);
         Assert.True(update.IsUpdate);

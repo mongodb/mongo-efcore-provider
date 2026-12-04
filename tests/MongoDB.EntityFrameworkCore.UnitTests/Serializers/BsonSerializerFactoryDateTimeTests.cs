@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using MongoDB.Bson.Serialization.Serializers;
@@ -72,9 +71,39 @@ public class BsonSerializerFactoryDateTimeTests
         var entityType = Model();
         var factory = new BsonSerializerFactory(() => true);
 
+        Assert.True(factory.AllowNonUtcDateTimes);
         Assert.Same(DateTimeSerializer.Instance, factory.CreateTypeSerializer(entityType.FindProperty("When")!));
         Assert.Same(DateTimeSerializer.Instance, factory.CreateTypeSerializer(typeof(DateTime)));
+
+        var nullable = Assert.IsType<NullableSerializer<DateTime>>(factory.CreateTypeSerializer(entityType.FindProperty("MaybeWhen")!));
+        Assert.Same(DateTimeSerializer.Instance, nullable.ValueSerializer);
+
+        Assert.Equal([nameof(DateTimeSerializer)], ElementSerializerTypeNames(factory, entityType, "Whens"));
+        Assert.Equal([nameof(DateTimeSerializer)], ElementSerializerTypeNames(factory, entityType, "WhenArray"));
     }
+
+    [Fact]
+    public void Opt_out_converter_property_with_DateTime_provider_type_uses_the_driver_serializer()
+    {
+        using var db = new ConverterContext();
+        var property = db.Model.FindEntityType(typeof(Entity))!.FindProperty("When")!;
+
+        var lenient = new BsonSerializerFactory(() => true).CreateTypeSerializer(property);
+        var strict = new BsonSerializerFactory().CreateTypeSerializer(property);
+
+        Assert.Equal([nameof(DateTimeSerializer)], InnerSerializerTypeNames(lenient));
+        Assert.Equal([nameof(UtcDateTimeSerializer)], InnerSerializerTypeNames(strict));
+    }
+
+    // ValueConverterSerializer keeps the provider type's serializer in a private field.
+    private static IEnumerable<string> InnerSerializerTypeNames(MongoDB.Bson.Serialization.IBsonSerializer serializer)
+        => serializer.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Where(f => typeof(MongoDB.Bson.Serialization.IBsonSerializer).IsAssignableFrom(f.FieldType))
+            .Select(f => f.GetValue(serializer)!.GetType().Name);
+
+    [Fact]
+    public void Default_factory_does_not_allow_non_utc()
+        => Assert.False(new BsonSerializerFactory().AllowNonUtcDateTimes);
 
     [Fact]
     public void Opt_out_is_read_each_time_not_captured_at_construction()

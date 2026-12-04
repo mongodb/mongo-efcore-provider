@@ -65,7 +65,9 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         var collection = SeedOrder();
         using var db = SingleEntityDbContext.Create(collection, ConfigureOrder);
 
-        AssertRejected(() => db.Entities.Where(o => o.OrderDate == new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified)).ToList());
+        AssertRejected(
+            () => db.Entities.Where(o => o.OrderDate == new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified)).ToList(),
+            "Order.OrderDate");
     }
 
     [Fact]
@@ -88,7 +90,7 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         using var db = SingleEntityDbContext.Create(collection, ConfigureOrder);
         var when = DateTime.SpecifyKind(Utc, kind);
 
-        AssertRejected(() => db.Entities.Where(o => o.OrderDate > when).ToList());
+        AssertRejected(() => db.Entities.Where(o => o.OrderDate > when).ToList(), "Order.OrderDate");
     }
 
     [Fact]
@@ -98,7 +100,7 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         using var db = SingleEntityDbContext.Create(collection, ConfigureOrder);
         DateTime? when = Unspecified;
 
-        AssertRejected(() => db.Entities.Where(o => o.ShippedDate == when).ToList());
+        AssertRejected(() => db.Entities.Where(o => o.ShippedDate == when).ToList(), "Order.ShippedDate");
     }
 
     [Fact]
@@ -144,6 +146,30 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         // A self-referencing setter computes from the stored (Utc) value and must keep working.
         db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.OrderDate, o => o.OrderDate.AddDays(1)));
         Assert.Equal(other.AddDays(1), collection.Find(FilterDefinition<Order>.Empty).Single().OrderDate);
+    }
+
+    [Fact]
+    public void ExecuteUpdate_self_referencing_setter_with_a_non_utc_value_throws()
+    {
+        var collection = SeedOrder();
+        using var db = SingleEntityDbContext.Create(
+            collection, mb => mb.Entity<Order>(b =>
+            {
+                b.Ignore(o => o.Shipment);
+                b.Ignore(o => o.Lines);
+            }));
+
+        // When the check was made by the field serializer, the driver threw while rendering the aggregation expression and the
+        // outer exception was EF Core's "could not be translated", with ours buried as an inner exception (AssertRejected walks
+        // the InnerException chain). The value is now checked while the setter body is translated, so ours is the outer one.
+        AssertRejected(
+            () => db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.OrderDate, o => o.ShippedDate ?? Unspecified)),
+            "Kind=Unspecified");
+        var exception = Record.Exception(
+            () => db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.OrderDate, o => o.ShippedDate ?? Unspecified)));
+        Assert.IsType<InvalidOperationException>(exception);
+        Assert.StartsWith("Cannot write DateTime", exception.Message);
+        Assert.Equal(Utc, collection.Find(FilterDefinition<Order>.Empty).Single().OrderDate);
     }
 #endif
 

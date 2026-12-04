@@ -74,15 +74,12 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
     /// </summary>
     /// <param name="entries">The EF Core-supplied <see cref="IUpdateEntry"/> to process.</param>
     /// <param name="serializerFactory">
-    /// The <see cref="BsonSerializerFactory"/> to obtain property serializers from, or <see langword="null"/> to use a new one.
+    /// The context's <see cref="BsonSerializerFactory"/> to obtain property serializers from, so that the
+    /// <c>AllowNonUtcDateTimes()</c> option is honored.
     /// </param>
     /// <returns>An enumeration of <see cref="MongoUpdate"/> that corresponds to these updates.</returns>
-    public static IEnumerable<MongoUpdate> CreateAll(
-        IEnumerable<IUpdateEntry> entries, BsonSerializerFactory? serializerFactory = null)
-    {
-        serializerFactory ??= new BsonSerializerFactory();
-        return entries.Select(entry => Create(entry, serializerFactory)).OfType<MongoUpdate>();
-    }
+    public static IEnumerable<MongoUpdate> CreateAll(IEnumerable<IUpdateEntry> entries, BsonSerializerFactory serializerFactory)
+        => entries.Select(entry => Create(entry, serializerFactory)).OfType<MongoUpdate>();
 
     private static MongoUpdate? Create(IUpdateEntry entry, BsonSerializerFactory serializerFactory)
         => entry.EntityState switch

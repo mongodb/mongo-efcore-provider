@@ -98,7 +98,11 @@ internal class EntitySerializer<TValue> :
         var property = _entityType.FindProperty(memberName);
         if (property != null)
         {
-            serializationInfo = _bsonSerializerFactory.GetPropertySerializationInfo(property);
+            // Only the driver's LINQ translation calls this (queries, and the filters and update expressions of bulk
+            // operations), so these are field serializers: the driver's own, never the validating DateTime serializer, because
+            // driver LINQ requires both operands of a comparison to have equal serializers. Query constants and parameters are
+            // validated by MongoEFToLinqTranslatingExpressionVisitor instead; writes use the validating serializers.
+            serializationInfo = BsonSerializerFactory.NonValidating.GetPropertySerializationInfo(property);
             return true;
         }
 

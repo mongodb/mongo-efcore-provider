@@ -1,0 +1,513 @@
+﻿/* Copyright 2023-present MongoDB Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Microsoft.EntityFrameworkCore;
+using MongoDB.Driver;
+using static MongoDB.EntityFrameworkCore.FunctionalTests.Serialization.NonUtcDateTimeTestHelpers;
+
+namespace MongoDB.EntityFrameworkCore.FunctionalTests.Serialization;
+
+/// <summary>
+/// Query shapes that put two <see cref="DateTime"/> operands side by side, or a <see cref="DateTime"/> value next to a value
+/// whose serializer the driver chooses. Every shape runs with the default (strict) options and with
+/// <c>AllowNonUtcDateTimes()</c>: with Utc data both must translate and return the same rows; with a non-Utc value the strict
+/// options must reject it and the opt-out must not.
+/// </summary>
+public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : BaseSerializationTests(database)
+{
+    private static readonly DateTime B = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private class Event : BaseIdEntity
+    {
+        public string Name { get; set; } = "";
+        public int Count { get; set; }
+        public DateTime Date { get; set; }
+        public DateTime Other { get; set; }
+        public DateTime? NDate { get; set; }
+        public Slot Owned { get; set; } = new();
+        public DateTimeOffset Offset { get; set; }
+    }
+
+    private class Slot
+    {
+        public DateTime When { get; set; }
+    }
+
+    private static void ConfigureEvent(ModelBuilder mb)
+        => mb.Entity<Event>(b =>
+        {
+            b.OwnsOne(e => e.Owned);
+            b.Property<DateTime>("ShadowDate");
+        });
+
+    private IMongoCollection<Event> SeedEvents(object? variant = null, [CallerMemberName] string? name = null)
+    {
+        var collection = Database.CreateCollection<Event>(name, variant);
+        using var db = SingleEntityDbContext.Create(collection, ConfigureEvent);
+        Add("a", 1, B, B, B.AddDays(5), B.AddDays(-1), B, new DateTimeOffset(B));
+        Add("b", 2, B.AddDays(1), B, null, B.AddDays(5), B.AddDays(2), new DateTimeOffset(2020, 1, 2, 3, 0, 0, TimeSpan.FromHours(2)));
+        Add("c", 3, B.AddDays(3), B.AddDays(4), B.AddDays(3), B.AddDays(3), B.AddDays(3), new DateTimeOffset(B.AddDays(3)));
+        db.SaveChanges();
+        return collection;
+
+        void Add(string n, int count, DateTime date, DateTime other, DateTime? nDate, DateTime when, DateTime shadow, DateTimeOffset offset)
+        {
+            var entity = new Event
+            {
+                Name = n, Count = count, Date = date, Other = other, NDate = nDate, Owned = new Slot {When = when}, Offset = offset
+            };
+            db.Entities.Add(entity);
+            db.Entry(entity).Property("ShadowDate").CurrentValue = shadow;
+        }
+    }
+
+    private static SingleEntityDbContext<Event> Context(IMongoCollection<Event> collection, bool allowNonUtc)
+        => SingleEntityDbContext.Create(collection, ConfigureEvent, optionsBuilderAction: allowNonUtc ? AllowNonUtc(collection) : null);
+
+    private static string[] Names(IQueryable<Event> query)
+        => query.Select(e => e.Name).AsEnumerable().Order().ToArray();
+
+    // Property against property: the driver needs both operands of a comparison, conditional or coalesce to have equal
+    // serializers, so the field serializers must be the driver's own whatever the options.
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_property_compared_to_property(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.Date == e.Other)));
+        Assert.Equal(["b"], Names(db.Entities.Where(e => e.Date > e.Other)));
+        Assert.Equal(["c"], Names(db.Entities.Where(e => e.Date == e.NDate)));
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.Date > e.Owned.When)));
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => e.Date == EF.Property<DateTime>(e, "ShadowDate"))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Select_comparison_conditional_and_coalesce_of_properties(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+
+        var compared = db.Entities.Select(e => new {e.Name, Later = e.Date > e.Other}).AsEnumerable().OrderBy(r => r.Name).ToArray();
+        Assert.Equal([false, true, false], compared.Select(r => r.Later));
+
+        var chosen = db.Entities.Select(e => new {e.Name, D = e.Count > 1 ? e.Date : e.Other}).AsEnumerable().OrderBy(r => r.Name)
+            .ToArray();
+        Assert.Equal([B, B.AddDays(1), B.AddDays(3)], chosen.Select(r => r.D));
+
+        var coalesced = db.Entities.Select(e => new {e.Name, D = e.NDate ?? e.Date}).AsEnumerable().OrderBy(r => r.Name).ToArray();
+        Assert.Equal([B.AddDays(5), B.AddDays(1), B.AddDays(3)], coalesced.Select(r => r.D));
+
+        Assert.Equal(["b", "c", "a"], db.Entities.OrderBy(e => e.NDate ?? e.Date).Select(e => e.Name).ToArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_computed_DateTime_compared_to_property(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var start = B;
+
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => e.Date.AddDays(1) > e.Other)));
+        Assert.Equal(["c"], Names(db.Entities.Where(e => start.AddDays(e.Count) == e.Date)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Owned_entity_equality_compares_the_values_of_the_instance(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var slot = new Slot {When = B.AddDays(-1)};
+
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.Owned == slot)));
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Local)]
+    public void Owned_entity_equality_rejects_a_non_utc_value_in_the_instance(DateTimeKind kind)
+    {
+        var collection = SeedEvents(kind);
+        using var db = Context(collection, allowNonUtc: false);
+        var slot = new Slot {When = DateTime.SpecifyKind(B.AddDays(-1), kind)};
+
+        // The provider rewrites the comparison into one per property, comparing each with a constant from the instance.
+        AssertRejected(() => db.Entities.Where(e => e.Owned == slot).ToList(), "Slot.When");
+    }
+
+    // Values whose serializer the driver chooses: the provider must check them itself.
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Utc_values_next_to_driver_serialized_operands_translate(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var u = B.AddDays(1);
+        var instant = new DateTime(2020, 1, 2, 1, 0, 0, DateTimeKind.Utc);
+        var wallClock = new DateTime(2020, 1, 2, 3, 0, 0, DateTimeKind.Utc);
+
+        Assert.Equal(["b", "c"], Names(db.Entities.Where(e => e.Date.AddDays(1) > u)));
+        Assert.Equal(["b"], Names(db.Entities.Where(e => e.Offset.UtcDateTime == instant)));
+        Assert.Equal(["b"], Names(db.Entities.Where(e => e.Offset.DateTime == wallClock)));
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Local)]
+    public void Non_utc_value_next_to_driver_serialized_operand_is_rejected(DateTimeKind kind)
+    {
+        var collection = SeedEvents(kind);
+        using var db = Context(collection, allowNonUtc: false);
+        var u = DateTime.SpecifyKind(B.AddDays(1), kind);
+
+        AssertRejected(() => db.Entities.Where(e => e.Date.AddDays(1) > u).ToList(), $"Kind={kind}");
+        AssertRejected(() => db.Entities.Where(e => u.AddDays(e.Count) == e.Date).ToList(), $"Kind={kind}");
+        AssertRejected(() => db.Entities.Where(e => e.Offset.UtcDateTime == u).ToList(), $"Kind={kind}");
+        AssertRejected(() => db.Entities.Where(e => e.Count > 1 ? e.Date > u : e.Other > u).ToList(), $"Kind={kind}");
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Local)]
+    public void Opt_out_sends_non_utc_values_next_to_driver_serialized_operands_converted_through_the_host_zone(DateTimeKind kind)
+    {
+        var collection = SeedEvents(kind);
+        using var lenient = Context(collection, allowNonUtc: true);
+        using var strict = Context(collection, allowNonUtc: false);
+        var u = DateTime.SpecifyKind(B.AddDays(1), kind);
+        var converted = u.ToUniversalTime();
+
+        Assert.Equal(
+            Names(strict.Entities.Where(e => e.Date.AddDays(1) > converted)),
+            Names(lenient.Entities.Where(e => e.Date.AddDays(1) > u)));
+        Assert.Equal(
+            Names(strict.Entities.Where(e => converted.AddDays(e.Count) == e.Date)),
+            Names(lenient.Entities.Where(e => u.AddDays(e.Count) == e.Date)));
+        Assert.Equal(
+            Names(strict.Entities.Where(e => e.Offset.UtcDateTime == converted)),
+            Names(lenient.Entities.Where(e => e.Offset.UtcDateTime == u)));
+    }
+
+    [Fact]
+    public void DateTimeOffset_wall_clock_comparison_rejects_Local_and_takes_Unspecified_as_a_wall_clock_value()
+    {
+        var collection = SeedEvents();
+        using var db = Context(collection, allowNonUtc: false);
+
+        // DateTimeOffset.DateTime is itself Unspecified: an Unspecified value is compared as the same wall-clock value,
+        // with no host time zone involved (EF-473), so it is accepted.
+        var wallClock = new DateTime(2020, 1, 2, 3, 0, 0, DateTimeKind.Unspecified);
+        Assert.Equal(["b"], Names(db.Entities.Where(e => e.Offset.DateTime == wallClock)));
+
+        // A Local value would be converted through the host time zone.
+        var local = DateTime.SpecifyKind(wallClock, DateTimeKind.Local);
+        AssertRejected(() => db.Entities.Where(e => e.Offset.DateTime == local).ToList(), "Kind=Local");
+    }
+
+    // A Local-kind property keeps accepting Local values in queries where the value is compared directly with it.
+
+    private class LocalEvent : BaseIdEntity
+    {
+        public string Name { get; set; } = "";
+        public int Count { get; set; }
+        public DateTime LocalDate { get; set; }
+        public DateTime? NLocalDate { get; set; }
+        public DateTime Date { get; set; }
+    }
+
+    private static void ConfigureLocalEvent(ModelBuilder mb)
+        => mb.Entity<LocalEvent>(b =>
+        {
+            b.Property(e => e.LocalDate).HasDateTimeKind(DateTimeKind.Local);
+            b.Property(e => e.NLocalDate).HasDateTimeKind(DateTimeKind.Local);
+        });
+
+    private IMongoCollection<LocalEvent> SeedLocalEvents(object? variant = null, [CallerMemberName] string? name = null)
+    {
+        var collection = Database.CreateCollection<LocalEvent>(name, variant);
+        using var db = SingleEntityDbContext.Create(collection, ConfigureLocalEvent);
+        db.Entities.Add(new LocalEvent {Name = "a", Count = 1, LocalDate = Local, NLocalDate = Local, Date = Utc});
+        db.Entities.Add(new LocalEvent {Name = "b", Count = 2, LocalDate = Local.AddDays(1), NLocalDate = null, Date = Utc.AddDays(1)});
+        db.SaveChanges();
+        return collection;
+    }
+
+    private static SingleEntityDbContext<LocalEvent> LocalContext(IMongoCollection<LocalEvent> collection, bool allowNonUtc)
+        => SingleEntityDbContext.Create(
+            collection, ConfigureLocalEvent, optionsBuilderAction: allowNonUtc ? AllowNonUtc(collection) : null);
+
+    private static string[] Names(IQueryable<LocalEvent> query)
+        => query.Select(e => e.Name).AsEnumerable().Order().ToArray();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Local_kind_property_compared_with_a_Local_value_is_accepted(bool allowNonUtc)
+    {
+        var collection = SeedLocalEvents(allowNonUtc);
+        using var db = LocalContext(collection, allowNonUtc);
+        var local = Local;
+        DateTime? nullableLocal = Local;
+
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.LocalDate == local)));
+        Assert.Equal(["a"], Names(db.Entities.Where(e => local == e.LocalDate)));
+        Assert.Equal(["b"], Names(db.Entities.Where(e => e.LocalDate > local)));
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => e.LocalDate >= local)));
+        Assert.Equal(["b"], Names(db.Entities.Where(e => e.LocalDate != local)));
+        Assert.Equal(["a"], Names(db.Entities.Where(e => EF.Property<DateTime>(e, nameof(LocalEvent.LocalDate)) <= local)));
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.NLocalDate == nullableLocal)));
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.LocalDate == new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Local))));
+        Assert.Equal([false, true], db.Entities.OrderBy(e => e.Count).Select(e => e.LocalDate > local).ToArray());
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.LocalDate == EF.Constant(local))));
+
+        // Equals and Contains compare with the property's serializer too.
+        var locals = new List<DateTime> {Local};
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.LocalDate.Equals(local))));
+        Assert.Equal(["a"], Names(db.Entities.Where(e => locals.Contains(e.LocalDate))));
+
+        // DateTime.Now is left in the query by EF Core and evaluated by the driver; it is Local, like the values written.
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => e.LocalDate < DateTime.Now)));
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.LocalDate < DateTime.Now.AddYears(-10) && e.Count == 1)));
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Local)]
+    public void Constants_inlined_with_EF_Constant_are_validated(DateTimeKind kind)
+    {
+        var collection = SeedLocalEvents(kind);
+        using var db = LocalContext(collection, allowNonUtc: false);
+        var value = DateTime.SpecifyKind(Utc, kind);
+        var values = new List<DateTime> {Utc, value};
+        var utc = Utc;
+
+        AssertRejected(() => db.Entities.Where(e => e.Date == EF.Constant(value)).ToList(), "LocalEvent.Date");
+        AssertRejected(() => db.Entities.Where(e => EF.Constant(values).Contains(e.Date)).ToList(), $"Kind={kind}");
+        AssertRejected(() => db.Entities.Where(e => e.Date.AddDays(1) > EF.Constant(value)).ToList(), $"Kind={kind}");
+
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.Date == EF.Constant(utc))));
+    }
+
+    [Fact]
+    public void Values_evaluated_by_the_driver_are_validated_as_a_whole()
+    {
+        var collection = SeedLocalEvents();
+        using var db = LocalContext(collection, allowNonUtc: false);
+
+        AssertRejected(() => db.Entities.Where(e => e.Date < DateTime.Now).ToList(), "LocalEvent.Date");
+        AssertRejected(() => db.Entities.Where(e => e.Date < new DateTime(2030, 1, 1)).ToList(), "Kind=Unspecified");
+        AssertRejected(() => db.Entities.Where(e => e.Date.AddDays(1) < DateTime.Today).ToList(), "Kind=Local");
+
+        // Only the value the driver evaluates counts, not its parts.
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => e.Date < DateTime.Now.ToUniversalTime())));
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => e.Date < DateTime.UtcNow)));
+        Assert.Equal(
+            ["a", "b"],
+            Names(db.Entities.Where(e => e.Date < DateTime.SpecifyKind(new DateTime(2030, 1, 1), DateTimeKind.Utc))));
+    }
+
+    [Fact]
+    public void Local_kind_property_compared_with_an_Unspecified_value_is_rejected()
+    {
+        var collection = SeedLocalEvents();
+        using var db = LocalContext(collection, allowNonUtc: false);
+        var unspecified = Unspecified;
+
+        AssertRejected(() => db.Entities.Where(e => e.LocalDate == unspecified).ToList(), "LocalEvent.LocalDate");
+        AssertRejected(() => db.Entities.Where(e => unspecified < e.LocalDate).ToList(), "Kind=Unspecified");
+    }
+
+    [Fact]
+    public void Local_value_is_rejected_everywhere_but_a_direct_comparison_with_a_Local_kind_property()
+    {
+        var collection = SeedLocalEvents();
+        using var db = LocalContext(collection, allowNonUtc: false);
+        var local = Local;
+        var locals = new List<DateTime> {Local};
+
+        // Compared with a property that is not Local-kind: the message names the property.
+        AssertRejected(() => db.Entities.Where(e => e.Date == local).ToList(), "LocalEvent.Date");
+        AssertRejected(() => db.Entities.Where(e => local > e.Date).ToList(), "Kind=Local");
+
+        // Next to a computed value, as the receiver of a method, or in a projection, conditional, coalesce or list.
+        AssertRejected(() => db.Entities.Where(e => e.LocalDate.AddDays(1) > local).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => local.AddDays(e.Count) == e.LocalDate).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Select(e => e.Date > local).ToList(), "LocalEvent.Date");
+        AssertRejected(() => db.Entities.Select(e => e.LocalDate.AddDays(1) > local).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Select(e => e.Count > 1 ? local : e.LocalDate).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Select(e => e.NLocalDate ?? local).ToList(), "Kind=Local");
+
+        // Equals and Contains compare with the property like == does, so a property that is not Local-kind rejects Local.
+        AssertRejected(() => db.Entities.Where(e => e.Date.Equals(local)).ToList(), "LocalEvent.Date");
+        AssertRejected(() => db.Entities.Where(e => locals.Contains(e.Date)).ToList(), "LocalEvent.Date");
+    }
+
+    [Fact]
+    public void Opt_out_accepts_non_utc_values_in_every_position()
+    {
+        var collection = SeedLocalEvents();
+        using var lenient = LocalContext(collection, allowNonUtc: true);
+        using var strict = LocalContext(collection, allowNonUtc: false);
+        var local = Local;
+        var localAsUtc = Local.ToUniversalTime();
+        var unspecified = Unspecified;
+        // The driver converts an Unspecified value as if it were Local.
+        var unspecifiedAsLocal = DateTime.SpecifyKind(Unspecified, DateTimeKind.Local);
+        var locals = new List<DateTime> {Local};
+
+        Assert.Equal(["a"], Names(lenient.Entities.Where(e => locals.Contains(e.LocalDate))));
+        Assert.Equal(Names(strict.Entities.Where(e => e.Date == localAsUtc)), Names(lenient.Entities.Where(e => e.Date == local)));
+        Assert.Equal(
+            Names(strict.Entities.Where(e => e.LocalDate.AddDays(1) > localAsUtc)),
+            Names(lenient.Entities.Where(e => e.LocalDate.AddDays(1) > local)));
+        Assert.Equal(
+            Names(strict.Entities.Where(e => e.LocalDate == unspecifiedAsLocal)),
+            Names(lenient.Entities.Where(e => e.LocalDate == unspecified)));
+        // Row "a" (Count 1) yields its stored LocalDate, which is Local; row "b" yields the Local value.
+        Assert.Equal(
+            [localAsUtc, localAsUtc],
+            lenient.Entities.OrderBy(e => e.Count).Select(e => e.Count > 1 ? local : e.LocalDate).AsEnumerable()
+                .Select(d => d.ToUniversalTime()).ToArray());
+        Assert.Equal(2, lenient.Entities.Select(e => e.NLocalDate ?? local).ToList().Count);
+    }
+
+    private class ConvertedEvent : BaseIdEntity
+    {
+        public string Name { get; set; } = "";
+        public DateTime When { get; set; }
+    }
+
+    [Fact]
+    public void Value_compared_with_a_converted_property_is_checked_after_conversion_when_the_provider_type_is_DateTime()
+    {
+        var collection = Database.CreateCollection<ConvertedEvent>();
+        // A converter that produces Unspecified values: writes and query values are both checked after conversion.
+        static void Configure(ModelBuilder mb)
+            => mb.Entity<ConvertedEvent>().Property(e => e.When)
+                .HasConversion(v => DateTime.SpecifyKind(v, DateTimeKind.Unspecified), v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
+        using (var seed = SingleEntityDbContext.Create(collection, optionsBuilderAction: AllowNonUtc(collection)))
+        {
+            seed.Entities.Add(new ConvertedEvent {Name = "a", When = Utc});
+            seed.SaveChanges();
+        }
+
+        using var db = SingleEntityDbContext.Create(collection, Configure);
+        var utc = Utc;
+        AssertRejected(() => db.Entities.Where(e => e.When == utc).ToList(), "ConvertedEvent.When");
+    }
+
+    [Fact]
+    public void Value_compared_with_a_property_converted_to_a_non_DateTime_is_not_checked()
+    {
+        var collection = Database.CreateCollection<ConvertedEvent>();
+        static void Configure(ModelBuilder mb)
+            => mb.Entity<ConvertedEvent>().Property(e => e.When)
+                .HasConversion(v => v.ToString("yyyy-MM-ddTHH:mm:ss"), v => DateTime.Parse(v, CultureInfo.InvariantCulture));
+
+        using (var seed = SingleEntityDbContext.Create(collection, Configure))
+        {
+            seed.Entities.Add(new ConvertedEvent {Name = "a", When = Unspecified});
+            seed.SaveChanges();
+        }
+
+        // Stored as a string, so the kind cannot matter, as for the write above.
+        using var db = SingleEntityDbContext.Create(collection, Configure);
+        var unspecified = Unspecified;
+        Assert.Equal("a", db.Entities.Where(e => e.When == unspecified).Select(e => e.Name).Single());
+    }
+
+#if !EF8
+    private class Counter : BaseIdEntity
+    {
+        public int Count { get; set; }
+        public DateTime Date { get; set; }
+    }
+
+    private IMongoCollection<Counter> SeedCounters(object? variant = null, [CallerMemberName] string? name = null)
+    {
+        var collection = Database.CreateCollection<Counter>(name, variant);
+        using var db = SingleEntityDbContext.Create(collection);
+        db.Entities.Add(new Counter {Count = 1, Date = B});
+        db.Entities.Add(new Counter {Count = 2, Date = B});
+        db.SaveChanges();
+        return collection;
+    }
+
+    private static DateTime[] StoredDates(IMongoCollection<Counter> collection)
+        => collection.Find(FilterDefinition<Counter>.Empty).ToList().OrderBy(c => c.Count).Select(c => c.Date).ToArray();
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Local)]
+    public void ExecuteUpdate_self_referencing_setter_with_a_non_utc_value_is_rejected(DateTimeKind kind)
+    {
+        var collection = SeedCounters(kind);
+        using var db = SingleEntityDbContext.Create(collection);
+        var u = DateTime.SpecifyKind(B.AddDays(10), kind);
+
+        // Ours is the exception thrown; AssertRejected also walks the InnerException chain in case EF or the driver wraps it.
+        AssertRejected(() => db.Entities.ExecuteUpdate(s => s.SetProperty(e => e.Date, e => u.AddDays(e.Count))), $"Kind={kind}");
+        AssertRejected(
+            () => db.Entities.ExecuteUpdate(s => s.SetProperty(e => e.Date, e => e.Count > 1 ? u : e.Date)), $"Kind={kind}");
+        AssertRejected(
+            () => db.Entities.Where(e => e.Date < u).ExecuteUpdate(s => s.SetProperty(e => e.Count, e => e.Count + 1)), $"Kind={kind}");
+        AssertRejected(() => db.Entities.Where(e => e.Date < u).ExecuteDelete(), "Counter.Date");
+        AssertRejected(() => db.Entities.OrderBy(e => e.Count).Skip(1).Where(e => e.Date < u).ExecuteDelete(), "Counter.Date");
+
+        Assert.Equal([B, B], StoredDates(collection));
+        Assert.Equal(2, collection.CountDocuments(FilterDefinition<Counter>.Empty));
+    }
+
+    [Fact]
+    public void ExecuteUpdate_self_referencing_setter_with_a_utc_value_writes_it()
+    {
+        var collection = SeedCounters();
+        using var db = SingleEntityDbContext.Create(collection);
+        var u = B.AddDays(10);
+
+        db.Entities.ExecuteUpdate(s => s.SetProperty(e => e.Date, e => u.AddDays(e.Count)));
+
+        Assert.Equal([u.AddDays(1), u.AddDays(2)], StoredDates(collection));
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Local)]
+    public void Opt_out_ExecuteUpdate_self_referencing_setter_converts_through_the_host_zone(DateTimeKind kind)
+    {
+        var collection = SeedCounters(kind);
+        using var db = SingleEntityDbContext.Create(collection, optionsBuilderAction: AllowNonUtc(collection));
+        var u = DateTime.SpecifyKind(B.AddDays(10), kind);
+
+        db.Entities.ExecuteUpdate(s => s.SetProperty(e => e.Date, e => u.AddDays(e.Count)));
+
+        Assert.Equal([u.ToUniversalTime().AddDays(1), u.ToUniversalTime().AddDays(2)], StoredDates(collection));
+    }
+#endif
+}

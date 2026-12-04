@@ -1,0 +1,414 @@
+/* Copyright 2023-present MongoDB Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Query;
+using MongoDB.EntityFrameworkCore.Serializers;
+
+namespace MongoDB.EntityFrameworkCore.Query.Visitors;
+
+/// <summary>
+/// Rejects <see cref="DateTime"/> query values whose kind is not <see cref="DateTimeKind.Utc"/> unless
+/// <c>AllowNonUtcDateTimes()</c> is set (EF-491).
+/// </summary>
+/// <remarks>
+/// The field serializers handed to driver LINQ are the driver's own, because driver LINQ requires both operands of a
+/// comparison, conditional or coalesce to have equal serializers, and gives computed values such as <c>AddDays</c> plain
+/// driver serializers. So a non-Utc value cannot be caught when it is serialized; it is caught here instead, where it enters
+/// the translated tree: every constant, every query parameter value (the parameter is replaced by a constant here), and
+/// every expression that driver LINQ evaluates on the client because it references nothing from the documents (for
+/// example <c>new DateTime(2008, 10, 24)</c> or <c>DateTime.Now</c>, which EF Core leaves in the tree). Each element of a
+/// sequence of <see cref="DateTime"/> (a <c>Contains</c> list) is checked too. The rule itself is
+/// <see cref="UtcDateTimeSerializer.Validate"/>; with <c>AllowNonUtcDateTimes()</c> nothing is checked.
+/// <para>
+/// A value compared directly with a property (<c>==</c>, <c>!=</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c>,
+/// <c>Equals</c>, or as an element of a <c>Contains</c> list) is serialized by the driver with that property's serializer,
+/// as a write of the property would be. So it gets the property's treatment: the message names the property, a
+/// <see cref="DateTimeKind.Local"/> value is accepted for a property configured with
+/// <c>HasDateTimeKind(DateTimeKind.Local)</c>, and for a property with a value converter the converted value is checked
+/// (only when it is a <see cref="DateTime"/>). Anywhere else (next to a computed value, as the receiver of a method, in a
+/// projection, conditional or coalesce) the value must be <see cref="DateTimeKind.Utc"/>.
+/// </para>
+/// </remarks>
+internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
+{
+    // The value nodes (see GetDateTimeValueNode) of the comparison being visited, and the property each is compared
+    // with. Keyed by reference and popped after the comparison, because EF reuses one parameter node wherever the same
+    // captured variable appears.
+    private readonly Dictionary<Expression, IReadOnlyProperty> _dateTimeValueContexts = new(ReferenceEqualityComparer.Instance);
+
+    // Values compared with DateTimeOffset.DateTime/.Date: an Unspecified value there is taken as the same wall-clock value,
+    // with no time zone conversion (EF-473, see AsUtcWallClockConstant), so only Local needs rejecting.
+    private readonly HashSet<Expression> _wallClockValues = new(ReferenceEqualityComparer.Instance);
+
+    private bool ValidatesDateTimes => !_bsonSerializerFactory.AllowNonUtcDateTimes;
+
+    /// <summary>
+    /// Records the property each value operand of <paramref name="first"/> and <paramref name="second"/> is compared with,
+    /// for the duration of <paramref name="visit"/>.
+    /// </summary>
+    private T WithDateTimeValueContext<T>(Expression first, Expression second, Func<T> visit)
+    {
+        if (!ValidatesDateTimes)
+        {
+            return visit();
+        }
+
+        List<(Expression Value, IReadOnlyProperty? Previous)>? pushed = null;
+        Push(first, second);
+        Push(second, first);
+
+        try
+        {
+            return visit();
+        }
+        finally
+        {
+            if (pushed != null)
+            {
+                for (var i = pushed.Count - 1; i >= 0; i--)
+                {
+                    var (value, previous) = pushed[i];
+                    if (previous == null)
+                    {
+                        _dateTimeValueContexts.Remove(value);
+                    }
+                    else
+                    {
+                        _dateTimeValueContexts[value] = previous;
+                    }
+                }
+            }
+        }
+
+        void Push(Expression valueOperand, Expression otherOperand)
+        {
+            if (GetDateTimeValueNode(valueOperand) is not { } value
+                || !CanHoldDateTimes(value.Type)
+                || FindComparedDateTimeProperty(otherOperand) is not { } property)
+            {
+                return;
+            }
+
+            pushed ??= new(2);
+            pushed.Add((value, _dateTimeValueContexts.GetValueOrDefault(value)));
+            _dateTimeValueContexts[value] = property;
+        }
+    }
+
+    /// <summary>
+    /// Marks the value side of a comparison with a <c>DateTimeOffset</c> wall-clock member for the duration of
+    /// <paramref name="visit"/>.
+    /// </summary>
+    private T WithWallClockValue<T>(Expression valueOperand, Func<T> visit)
+    {
+        // Only a constant or a query parameter (which becomes a constant) is relabelled by AsUtcWallClockConstant; anything
+        // else is evaluated by the driver, which converts an Unspecified value through the host time zone.
+        var value = valueOperand.RemoveConvert();
+        if (!ValidatesDateTimes
+            || value is not ConstantExpression && !IsQueryParameter(value)
+            || !_wallClockValues.Add(value))
+        {
+            return visit();
+        }
+
+        try
+        {
+            return visit();
+        }
+        finally
+        {
+            _wallClockValues.Remove(value);
+        }
+    }
+
+    /// <summary>
+    /// The node validated for a value operand: a constant, a query parameter, or an expression the driver evaluates on the
+    /// client (see <see cref="IsDriverEvaluatedDateTimeValue"/>), possibly under conversions; <see langword="null"/> for
+    /// anything else.
+    /// </summary>
+    private static Expression? GetDateTimeValueNode(Expression operand)
+    {
+        operand = operand.RemoveConvert();
+        return operand is ConstantExpression || IsQueryParameter(operand) || IsDriverEvaluatedDateTimeValue(operand)
+            ? operand
+            : null;
+    }
+
+    // Set while visiting the inside of an expression whose value was validated as a whole by Visit, so that its parts (for
+    // example the Local DateTime.Now in DateTime.Now.ToUniversalTime()) are not validated on their own.
+    private bool _insideEvaluatedDateTimeValue;
+
+    /// <inheritdoc />
+    public override Expression? Visit(Expression? expression)
+    {
+        if (expression == null
+            || _insideEvaluatedDateTimeValue
+            || !ValidatesDateTimes
+            || !IsDriverEvaluatedDateTimeValue(expression))
+        {
+            return VisitCore(expression);
+        }
+
+        ValidateDateTimeValue(expression, EvaluateDriverEvaluatedValue(expression));
+
+        _insideEvaluatedDateTimeValue = true;
+        try
+        {
+            return VisitCore(expression);
+        }
+        finally
+        {
+            _insideEvaluatedDateTimeValue = false;
+        }
+    }
+
+    /// <summary>
+    /// <see langword="true"/> for a <see cref="DateTime"/> (or nullable, or sequence of) expression, other than a constant or a
+    /// query parameter, that references nothing from the documents, such as <c>new DateTime(2008, 10, 24)</c> or
+    /// <c>DateTime.Now</c> (which EF Core leaves in the tree): driver LINQ evaluates such an expression on the client and
+    /// serializes its value, as it does a constant.
+    /// </summary>
+    private static bool IsDriverEvaluatedDateTimeValue(Expression expression)
+        => expression is not (ConstantExpression or UnaryExpression or ParameterExpression)
+           && !IsQueryParameter(expression)
+           && expression.Type != typeof(object)
+           && !typeof(IQueryable).IsAssignableFrom(expression.Type)
+           && CanHoldDateTimes(expression.Type)
+           && DriverEvaluationFinder.CanBeEvaluated(expression);
+
+    private object? EvaluateDriverEvaluatedValue(Expression expression)
+    {
+        var body = new QueryParameterValueInliner(_queryContext).Visit(expression);
+        try
+        {
+            return Expression.Lambda<Func<object?>>(Expression.Convert(body, typeof(object))).Compile(preferInterpretation: true)();
+        }
+        catch
+        {
+            // The driver evaluates it again, and reports any failure itself.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Mirrors what the driver's partial evaluator evaluates on the client: anything that references no lambda parameter,
+    /// no EF Core query node, and none of the driver's server-side methods.
+    /// </summary>
+    private sealed class DriverEvaluationFinder : System.Linq.Expressions.ExpressionVisitor
+    {
+        private bool _canBeEvaluated = true;
+
+        public static bool CanBeEvaluated(Expression expression)
+        {
+            var finder = new DriverEvaluationFinder();
+            finder.Visit(expression);
+            return finder._canBeEvaluated;
+        }
+
+        public override Expression? Visit(Expression? node)
+            => _canBeEvaluated ? base.Visit(node) : node;
+
+        protected override Expression VisitParameter(ParameterExpression node)
+        {
+            if (!IsQueryParameter(node))
+            {
+                _canBeEvaluated = false;
+            }
+
+            return node;
+        }
+
+        protected override Expression VisitLambda<T>(Expression<T> node)
+        {
+            _canBeEvaluated = false;
+            return node;
+        }
+
+        protected override Expression VisitConstant(ConstantExpression node)
+        {
+            if (node.Value is IQueryable)
+            {
+                _canBeEvaluated = false;
+            }
+
+            return node;
+        }
+
+        protected override Expression VisitExtension(Expression node)
+        {
+            if (!IsQueryParameter(node))
+            {
+                _canBeEvaluated = false;
+            }
+
+            return node;
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var declaringType = node.Method.DeclaringType;
+            if (declaringType == typeof(EF)
+                || declaringType == typeof(Queryable)
+                || declaringType == typeof(DbFunctionsExtensions)
+                || declaringType?.Namespace?.StartsWith("MongoDB.", StringComparison.Ordinal) == true)
+            {
+                _canBeEvaluated = false;
+                return node;
+            }
+
+            return base.VisitMethodCall(node);
+        }
+    }
+
+    /// <summary>
+    /// Replaces query parameters with their values, so that an expression the driver evaluates can be evaluated here.
+    /// </summary>
+    private sealed class QueryParameterValueInliner(QueryContext queryContext) : System.Linq.Expressions.ExpressionVisitor
+    {
+#if EF8 || EF9
+        protected override Expression VisitParameter(ParameterExpression node)
+            => IsQueryParameter(node) && queryContext.ParameterValues.TryGetValue(node.Name!, out var value)
+                ? Expression.Constant(value, node.Type)
+                : node;
+#else
+        protected override Expression VisitExtension(Expression node)
+            => node is QueryParameterExpression parameter
+                ? Expression.Constant(queryContext.Parameters[parameter.Name], parameter.Type)
+                : base.VisitExtension(node);
+#endif
+    }
+
+    private static bool CanHoldDateTimes(Type type)
+        => type == typeof(object)
+           || type.UnwrapNullableType() == typeof(DateTime)
+           || typeof(IEnumerable<DateTime>).IsAssignableFrom(type)
+           || typeof(IEnumerable<DateTime?>).IsAssignableFrom(type);
+
+    private static bool IsQueryParameter(Expression expression)
+#if EF8 || EF9
+        => expression is ParameterExpression { Name: { } name }
+           && name.StartsWith(QueryCompilationContext.QueryParameterPrefix, StringComparison.Ordinal);
+#else
+        => expression is QueryParameterExpression;
+#endif
+
+    /// <summary>
+    /// The <see cref="DateTime"/> property that <paramref name="operand"/> reads (a member access, including owned, or an
+    /// <c>EF.Property</c> call, including shadow; possibly converted or through <c>Nullable.Value</c>), or <see langword="null"/>.
+    /// </summary>
+    private IReadOnlyProperty? FindComparedDateTimeProperty(Expression operand)
+    {
+        operand = operand.RemoveConvert();
+        if (operand is MemberExpression { Member.Name: nameof(Nullable<DateTime>.Value), Expression: { } nullable }
+            && Nullable.GetUnderlyingType(nullable.Type) != null)
+        {
+            operand = nullable.RemoveConvert();
+        }
+
+        var property = operand switch
+        {
+            MethodCallExpression call
+                when call.Method.IsEFPropertyMethod() && call.Arguments[1] is ConstantExpression { Value: string name }
+                => FindEntityType(call.Arguments[0].Type)?.FindProperty(name),
+            MemberExpression { Expression: { } source } member
+                => FindEntityType(source.Type)?.FindProperty(member.Member.Name),
+            _ => null
+        };
+
+        return property?.ClrType.UnwrapNullableType() == typeof(DateTime) ? property : null;
+    }
+
+    /// <summary>
+    /// Validates a constant or query parameter value entering the translated tree: a <see cref="DateTime"/>, or each element of
+    /// a <see cref="DateTime"/> or <see cref="Nullable{DateTime}"/> sequence (a <c>Contains</c> list).
+    /// </summary>
+    private void ValidateDateTimeValue(Expression node, object? value)
+    {
+        if (value == null || !ValidatesDateTimes || _insideEvaluatedDateTimeValue)
+        {
+            return;
+        }
+
+        switch (value)
+        {
+            case DateTime dateTime:
+                ValidateDateTime(node, dateTime);
+                break;
+            case IQueryable:
+                break;
+            case IEnumerable<DateTime> dateTimes:
+                foreach (var dateTime in dateTimes)
+                {
+                    ValidateDateTime(node, dateTime);
+                }
+
+                break;
+            case IEnumerable<DateTime?> dateTimes:
+                foreach (var dateTime in dateTimes)
+                {
+                    if (dateTime.HasValue)
+                    {
+                        ValidateDateTime(node, dateTime.Value);
+                    }
+                }
+
+                break;
+        }
+    }
+
+    private void ValidateDateTime(Expression node, DateTime value)
+    {
+        if (value.Kind == DateTimeKind.Unspecified && _wallClockValues.Contains(node))
+        {
+            return;
+        }
+
+        if (!_dateTimeValueContexts.TryGetValue(node, out var property))
+        {
+            UtcDateTimeSerializer.Validate(value, allowLocal: false, propertyName: null);
+            return;
+        }
+
+        var propertyName = UtcDateTimeSerializer.GetPropertyName(property);
+        if (property.FindTypeMapping()?.Converter is { } converter)
+        {
+            // As for a write: the driver serializes the converted value, which is only checked when it is a DateTime, and
+            // the property's DateTimeKind configuration does not apply to it.
+            if (converter.ProviderClrType.UnwrapNullableType() == typeof(DateTime)
+                && converter.ConvertToProvider(value) is DateTime converted)
+            {
+                UtcDateTimeSerializer.Validate(converted, allowLocal: false, propertyName);
+            }
+
+            return;
+        }
+
+        UtcDateTimeSerializer.Validate(value, allowLocal: property.GetDateTimeKind() == DateTimeKind.Local, propertyName);
+    }
+
+    /// <inheritdoc />
+    protected override Expression VisitConstant(ConstantExpression node)
+    {
+        ValidateDateTimeValue(node, node.Value);
+        return base.VisitConstant(node);
+    }
+}

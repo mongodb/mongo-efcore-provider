@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Driver;
 using static MongoDB.EntityFrameworkCore.FunctionalTests.Serialization.NonUtcDateTimeTestHelpers;
@@ -49,9 +48,8 @@ public class NonUtcDateTimeTests(TemporaryDatabaseFixture database) : BaseSerial
         using var db = SingleEntityDbContext.Create(collection);
         db.Entities.Add(new Order {OrderDate = Unspecified});
 
-        var exception = await Record.ExceptionAsync(() => db.SaveChangesAsync());
-        Assert.NotNull(exception);
-        Assert.Contains("AllowNonUtcDateTimes", exception.ToString());
+        await AssertRejectedAsync(() => db.SaveChangesAsync(), "Order.OrderDate");
+        Assert.Equal(0, collection.CountDocuments(FilterDefinition<Order>.Empty));
     }
 
     [Fact]

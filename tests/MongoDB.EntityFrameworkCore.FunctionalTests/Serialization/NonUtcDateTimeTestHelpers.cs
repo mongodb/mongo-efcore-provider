@@ -44,7 +44,9 @@ internal static class NonUtcDateTimeTestHelpers
     {
         for (var e = exception; e != null; e = e.InnerException)
         {
-            if (e is InvalidOperationException && e.Message.Contains("AllowNonUtcDateTimes"))
+            // "Cannot write DateTime" is specific to the rejection: other messages mention AllowNonUtcDateTimes too (for example
+            // the one for changing the option on a shared internal service provider).
+            if (e is InvalidOperationException && e.Message.Contains("Cannot write DateTime"))
             {
                 if (expectedFragment != null)
                 {

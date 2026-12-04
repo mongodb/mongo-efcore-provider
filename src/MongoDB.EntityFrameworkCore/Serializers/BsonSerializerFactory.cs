@@ -69,9 +69,18 @@ public sealed class BsonSerializerFactory
     }
 
     /// <summary>
-    /// For call sites that only read: reading is never validated, so this never wraps a <see cref="DateTime"/> serializer.
+    /// A factory that never wraps a <see cref="DateTime"/> serializer, so it returns the driver's serializers unchanged. Used
+    /// for reading (which is never validated), for the field serializers handed to driver LINQ (which requires both operands
+    /// of a comparison to have equal serializers, so query constants and parameters are validated by the translation
+    /// instead), for discriminator values, and for the bounds of a Queryable Encryption range index in the generated schema,
+    /// which are therefore not validated.
     /// </summary>
     internal static readonly BsonSerializerFactory NonValidating = new(() => true);
+
+    /// <summary>
+    /// <see langword="true"/> if non-Utc <see cref="DateTime"/> values are accepted (the <c>AllowNonUtcDateTimes()</c> option).
+    /// </summary>
+    internal bool AllowNonUtcDateTimes => _allowNonUtcDateTimes();
 
     internal IBsonSerializer GetEntitySerializer(IReadOnlyEntityType entityType) =>
         _entitySerializersCache.GetOrAdd(entityType, CreateEntitySerializer);
@@ -245,7 +254,7 @@ public sealed class BsonSerializerFactory
         }
 
         var named = property ?? namedProperty;
-        var propertyName = named == null ? null : $"{named.DeclaringType.DisplayName()}.{named.Name}";
+        var propertyName = named == null ? null : UtcDateTimeSerializer.GetPropertyName(named);
         return new UtcDateTimeSerializer(
             driverSerializer, allowLocal: property?.GetDateTimeKind() == DateTimeKind.Local, propertyName);
     }

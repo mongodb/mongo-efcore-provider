@@ -1,4 +1,4 @@
-/* Copyright 2023-present MongoDB Inc.
+﻿/* Copyright 2023-present MongoDB Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -127,7 +127,56 @@ public class UtcDateTimeSerializerTests
     public void Serializers_with_the_same_configuration_are_equal()
     {
         Assert.Equal(Strict("P"), Strict("P"));
-        Assert.NotEqual(Strict("P"), AllowingLocal("P"));
         Assert.Equal(Strict("P").GetHashCode(), Strict("P").GetHashCode());
+    }
+
+    [Fact]
+    public void Equality_ignores_the_property_name()
+    {
+        // The name only feeds the message; driver LINQ needs equal serializers on both sides of a comparison.
+        Assert.Equal(Strict("Order.OrderDate"), Strict("Order.ShippedDate"));
+        Assert.Equal(Strict("Order.OrderDate"), Strict());
+        Assert.Equal(Strict("Order.OrderDate").GetHashCode(), Strict("Order.ShippedDate").GetHashCode());
+        Assert.Equal(Strict("Order.OrderDate").GetHashCode(), Strict().GetHashCode());
+    }
+
+    [Fact]
+    public void Equality_distinguishes_the_inner_serializer_and_allowLocal()
+    {
+        Assert.NotEqual(Strict("P"), AllowingLocal("P"));
+        Assert.NotEqual(Strict("P"), new UtcDateTimeSerializer(DateTimeSerializer.Instance, allowLocal: true, "P"));
+        Assert.NotEqual(Strict("P"), new UtcDateTimeSerializer(DateTimeSerializer.LocalInstance, allowLocal: false, "P"));
+        Assert.NotEqual(Strict("P"), ((IRepresentationConfigurable)Strict("P")).WithRepresentation(BsonType.String));
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified, false, false)]
+    [InlineData(DateTimeKind.Local, false, false)]
+    [InlineData(DateTimeKind.Utc, false, true)]
+    [InlineData(DateTimeKind.Unspecified, true, false)]
+    [InlineData(DateTimeKind.Local, true, true)]
+    [InlineData(DateTimeKind.Utc, true, true)]
+    public void Static_Validate_is_the_rule_the_serializer_applies(DateTimeKind kind, bool allowLocal, bool accepted)
+    {
+        var value = DateTime.SpecifyKind(new DateTime(2008, 10, 24), kind);
+        var serializer = new UtcDateTimeSerializer(DateTimeSerializer.Instance, allowLocal, "Order.OrderDate");
+
+        var fromValidate = Record.Exception(() => UtcDateTimeSerializer.Validate(value, allowLocal, "Order.OrderDate"));
+        var fromSerializer = Record.Exception(() => Write(serializer, value));
+
+        Assert.Equal(accepted, fromValidate == null);
+        Assert.Equal(accepted, fromSerializer == null);
+        Assert.Equal(fromValidate?.Message, fromSerializer?.Message);
+        Assert.Equal(fromValidate?.GetType(), fromSerializer?.GetType());
+    }
+
+    [Fact]
+    public void Static_Validate_without_a_property_uses_the_message_without_the_property_clause()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => UtcDateTimeSerializer.Validate(new DateTime(2008, 10, 24), allowLocal: false, propertyName: null));
+
+        Assert.StartsWith("Cannot write DateTime with Kind=Unspecified;", exception.Message);
+        Assert.Contains("AllowNonUtcDateTimes", exception.Message);
     }
 }
