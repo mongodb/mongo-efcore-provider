@@ -252,7 +252,18 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
                 {
                     var plain = NativeTranslation.NativeCorrelationMatcher.BuildCorrelatedArrayLookup(root.EntityType, keyParts);
 
-                    if (!owner._pendingLookups.Any(l => l.IsBridgeReadableArray && l.As == plain.As)
+                    // The exact foreign-key correlation of a staged navigation lookup (an Include or a navigation count) is served by that
+                    // lookup's own array; a second, plain keyed lookup for it would only add an unused $lookup.
+                    var servedByNavigationLookup = owner._pendingLookups.Any(
+                        l => l.Navigation is { } navigation
+                            && l.TargetEntityType == root.EntityType
+                            && NativeTranslation.NativeCorrelationMatcher.TryMatchCorrelatedCollection(
+                                predicate.Body, navigation.DeclaringEntityType, outerParameter, root.EntityType, requireEmbedded: false,
+                                out var matchedNavigation)
+                            && matchedNavigation == navigation);
+
+                    if (!servedByNavigationLookup
+                        && !owner._pendingLookups.Any(l => l.IsBridgeReadableArray && l.As == plain.As)
                         && !owner._bridgeOwnedLookups.Any(l => l.As == plain.As))
                     {
                         owner._bridgeOwnedLookups.Add(plain);

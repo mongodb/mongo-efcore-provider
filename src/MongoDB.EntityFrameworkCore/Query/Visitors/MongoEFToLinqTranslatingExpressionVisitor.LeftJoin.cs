@@ -569,6 +569,16 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
         // PreserveNullAndEmptyArrays from the join operator EF produced (see LookupExpression).
         if (innermostJoin >= 0)
         {
+            // When join-replacing lookups are staged the strip relies on one for each join in the chain. A join with none (one onto a
+            // GroupBy aggregate, say) would be dropped silently, and its inner side read as empty rows. With no such lookup staged
+            // (an explicit Join left to the driver) nothing is replaced, so there is nothing to drop.
+            var replacingLookups = _pendingLookups.Count(l => l.ForceUnwind);
+            if (replacingLookups > 0 && chain.Count(IsJoinMethod) > replacingLookups)
+            {
+                throw new InvalidOperationException(
+                    Microsoft.EntityFrameworkCore.Diagnostics.CoreStrings.TranslationFailed(expression.Print()));
+            }
+
             var baseSource = chain[innermostJoin].Arguments[0];
             var baseItemType = baseSource.Type.TryGetItemType();
 
