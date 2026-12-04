@@ -1,0 +1,111 @@
+﻿/* Copyright 2023-present MongoDB Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using MongoDB.Bson.Serialization.Serializers;
+using MongoDB.EntityFrameworkCore.Metadata.Conventions;
+using MongoDB.EntityFrameworkCore.Serializers;
+
+namespace MongoDB.EntityFrameworkCore.UnitTests.Serializers;
+
+public class BsonSerializerFactoryDateTimeTests
+{
+    private class Entity
+    {
+        public int Id { get; set; }
+        public DateTime When { get; set; }
+        public DateTime? MaybeWhen { get; set; }
+        public List<DateTime> Whens { get; set; } = [];
+        public DateTime[] WhenArray { get; set; } = [];
+    }
+
+    private static IReadOnlyEntityType Model(Action<ModelBuilder>? configure = null)
+    {
+        var builder = new ModelBuilder(MongoConventionSetBuilder.Build());
+        builder.Entity<Entity>();
+        configure?.Invoke(builder);
+        return builder.Model.FindEntityType(typeof(Entity))!;
+    }
+
+    [Fact]
+    public void Default_factory_returns_the_validating_serializer_for_DateTime_and_its_wrappers()
+    {
+        var entityType = Model();
+        var factory = new BsonSerializerFactory();
+
+        Assert.IsType<UtcDateTimeSerializer>(factory.CreateTypeSerializer(entityType.FindProperty("When")!));
+        Assert.IsType<NullableSerializer<DateTime>>(factory.CreateTypeSerializer(entityType.FindProperty("MaybeWhen")!));
+        Assert.IsType<UtcDateTimeSerializer>(factory.CreateTypeSerializer(typeof(DateTime)));
+        Assert.Contains(nameof(UtcDateTimeSerializer), ElementSerializerTypeNames(factory, entityType, "Whens"));
+        Assert.Contains(nameof(UtcDateTimeSerializer), ElementSerializerTypeNames(factory, entityType, "WhenArray"));
+    }
+
+    // The driver's collection and array serializers expose their element serializer as "ItemSerializer"; if a driver
+    // version names it differently, print the serializer's property names once and use the right one here.
+    private static IEnumerable<string> ElementSerializerTypeNames(
+        BsonSerializerFactory factory, IReadOnlyEntityType entityType, string propertyName)
+    {
+        var serializer = factory.CreateTypeSerializer(entityType.FindProperty(propertyName)!);
+        return serializer.GetType().GetProperties()
+            .Where(p => p.Name == "ItemSerializer")
+            .Select(p => p.GetValue(serializer)!.GetType().Name);
+    }
+
+    [Fact]
+    public void Opt_out_returns_the_driver_serializers_unchanged()
+    {
+        var entityType = Model();
+        var factory = new BsonSerializerFactory(() => true);
+
+        Assert.Same(DateTimeSerializer.Instance, factory.CreateTypeSerializer(entityType.FindProperty("When")!));
+        Assert.Same(DateTimeSerializer.Instance, factory.CreateTypeSerializer(typeof(DateTime)));
+    }
+
+    [Fact]
+    public void Opt_out_is_read_each_time_not_captured_at_construction()
+    {
+        var allow = false;
+        var factory = new BsonSerializerFactory(() => allow);
+        Assert.IsType<UtcDateTimeSerializer>(factory.CreateTypeSerializer(typeof(DateTime)));
+
+        allow = true;
+        Assert.Same(DateTimeSerializer.Instance, factory.CreateTypeSerializer(typeof(DateTime)));
+    }
+
+    [Fact]
+    public void Local_kind_property_gets_a_serializer_that_accepts_Local()
+    {
+        var entityType = Model(b => b.Entity<Entity>().Property(e => e.When).HasDateTimeKind(DateTimeKind.Local));
+        var serializer = new BsonSerializerFactory().CreateTypeSerializer(entityType.FindProperty("When")!);
+
+        var local = DateTime.SpecifyKind(new DateTime(2008, 10, 24, 12, 0, 0), DateTimeKind.Local);
+        var document = new MongoDB.Bson.BsonDocument();
+        using var writer = new MongoDB.Bson.IO.BsonDocumentWriter(document);
+        writer.WriteStartDocument();
+        writer.WriteName("v");
+        serializer.Serialize(MongoDB.Bson.Serialization.BsonSerializationContext.CreateRoot(writer), default, local);
+        writer.WriteEndDocument();
+
+        Assert.Equal(local.ToUniversalTime(), document["v"].ToUniversalTime());
+    }
+
+    [Fact]
+    public void NonValidating_never_wraps()
+    {
+        Assert.Same(DateTimeSerializer.Instance, BsonSerializerFactory.NonValidating.CreateTypeSerializer(typeof(DateTime)));
+    }
+}

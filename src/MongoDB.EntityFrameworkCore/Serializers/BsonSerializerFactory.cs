@@ -225,13 +225,26 @@ public sealed class BsonSerializerFactory
         return converterConfigurable.WithConverter(new RepresentationConverter(allowOverflow, allowTruncation));
     }
 
-    private static DateTimeSerializer GetDateTimeSerializer(IReadOnlyProperty? property)
+    private static DateTimeSerializer GetDriverDateTimeSerializer(IReadOnlyProperty? property)
         => property?.GetDateTimeKind() switch
         {
             DateTimeKind.Local => DateTimeSerializer.LocalInstance,
             DateTimeKind.Utc => DateTimeSerializer.UtcInstance,
             _ => DateTimeSerializer.Instance
         };
+
+    private IBsonSerializer GetDateTimeSerializer(IReadOnlyProperty? property)
+    {
+        var driverSerializer = GetDriverDateTimeSerializer(property);
+        if (_allowNonUtcDateTimes())
+        {
+            return driverSerializer;
+        }
+
+        var propertyName = property == null ? null : $"{property.DeclaringType.DisplayName()}.{property.Name}";
+        return new UtcDateTimeSerializer(
+            driverSerializer, allowLocal: property?.GetDateTimeKind() == DateTimeKind.Local, propertyName);
+    }
 
     private IBsonSerializer GetNullableSerializer(Type elementType, IReadOnlyProperty? property)
         => CreateGenericSerializer(typeof(NullableSerializer<>), [elementType], CreateTypeSerializer(elementType, property));
