@@ -222,7 +222,8 @@ public class ExecuteDeleteTests(TemporaryDatabaseFixture database)
         var deleted = db.Entities.OrderBy(o => o.Quantity).Take(2).ExecuteDelete();
 
         Assert.Equal(2, deleted);
-        Assert.Contains("Strategy=TwoPhase", spyLogger.GetLogMessageByEventId(MongoEventId.ExecutingBulkDelete));
+        Assert.Contains(
+            "Strategy=TwoPhase", spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutingBulkDelete, "WriteTargets"));
     }
 
     [Fact]
@@ -235,7 +236,8 @@ public class ExecuteDeleteTests(TemporaryDatabaseFixture database)
         var deleted = db.Entities.OrderBy(o => o.Quantity).Skip(1).ExecuteDelete();
 
         Assert.Equal(2, deleted);
-        Assert.Contains("Strategy=TwoPhase", spyLogger.GetLogMessageByEventId(MongoEventId.ExecutingBulkDelete));
+        Assert.Contains(
+            "Strategy=TwoPhase", spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutingBulkDelete, "WriteTargets"));
     }
 
     [Theory]
@@ -650,22 +652,38 @@ public class ExecuteDeleteTests(TemporaryDatabaseFixture database)
         Assert.Equal(expectedBatches, deleteCommandCount);
         Assert.Equal(1, commitCount);
 
-        // The diagnostics shape this ships: one Executing per command actually sent (each carrying that batch's
-        // own Targets), one Executed carrying the total. See MongoBulkOperationExecutor's comment above
-        // DeleteByIds for why the asymmetry is deliberate. GetLogMessageByEventId cannot be used here -- it
-        // asserts a single match and would fail confusingly on the multi-batch Executing events.
+        // The diagnostics shape this ships: every round trip (the ReadTargets read, then each phase-2 batch) raises
+        // its own Executing event followed by its own Executed event, each carrying that round trip's counts -- see
+        // MongoBulkOperationExecutor's comment above ReadTargets/DeleteByIds. GetLogMessageByEventId cannot be used
+        // here -- it asserts a single match and would fail confusingly on the multi-batch events.
         var executingMessages = spyLogger.GetLogMessagesByEventId(MongoEventId.ExecutingBulkDelete);
-        Assert.Equal(expectedBatches, executingMessages.Count);
+        Assert.Equal(expectedBatches + 1, executingMessages.Count);
         Assert.All(executingMessages, message => Assert.Contains("Strategy=TwoPhase", message));
 
-        // Each Executing reports its own batch's id count, not the run total: 2 + 2 + 2 + 1 = 7. The trailing
-        // comma matters -- the message renders "Targets={targetCount}, Command=...", so "Targets=1," cannot also
-        // match a hypothetical "Targets=10".
-        Assert.Equal(expectedBatches - 1, executingMessages.Count(message => message.Contains("Targets=2,")));
-        Assert.Equal(1, executingMessages.Count(message => message.Contains("Targets=1,")));
+        // The WriteTargets Executing events report their own batch's id count, not the run total: 2 + 2 + 2 + 1 = 7.
+        // The trailing comma matters -- the message renders "Targets={targetCount}, Command=...", so "Targets=1,"
+        // cannot also match a hypothetical "Targets=10".
+        Assert.Equal(expectedBatches - 1, executingMessages.Count(message => message.Contains("Phase=WriteTargets,") && message.Contains("Targets=2,")));
+        Assert.Equal(1, executingMessages.Count(message => message.Contains("Phase=WriteTargets,") && message.Contains("Targets=1,")));
 
-        var executed = Assert.Single(spyLogger.GetLogMessagesByEventId(MongoEventId.ExecutedBulkDelete));
-        Assert.Contains($"Deleted={seedCount}", executed);
+        // The ReadTargets Executed event reports how many ids the read found; the WriteTargets Executed events each
+        // report their own batch's deletions, and a subscriber sums them for the total.
+        var executedMessages = spyLogger.GetLogMessagesByEventId(MongoEventId.ExecutedBulkDelete);
+        Assert.Equal(expectedBatches + 1, executedMessages.Count);
+        Assert.Contains(
+            $"Targets={seedCount},", Assert.Single(executedMessages, message => message.Contains("Phase=ReadTargets,")));
+        Assert.Equal(
+            seedCount,
+            executedMessages
+                .Where(message => message.Contains("Phase=WriteTargets,"))
+                .Sum(message => CountAfterLabel(message, "Deleted=")));
+
+        static long CountAfterLabel(string message, string label)
+        {
+            var start = message.IndexOf(label) + label.Length;
+            var end = message.IndexOf(',', start);
+            return long.Parse(end < 0 ? message[start..] : message[start..end], System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     // A stand-in for any IDbContextTransaction implementation that is not a MongoTransaction. Implements the
@@ -808,18 +826,28 @@ public class ExecuteDeleteTests(TemporaryDatabaseFixture database)
 
         Assert.Equal(2, deleted);
 
-        var executingMessage = spyLogger.GetLogMessageByEventId(MongoEventId.ExecutingBulkDelete);
+        // Each phase is its own round trip with its own pair of events: the read of the target ids, then the write by _id.
+        var readingMessage = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutingBulkDelete, "ReadTargets");
+        Assert.Contains("Targets=-", readingMessage);
+        var readMessage = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutedBulkDelete, "ReadTargets");
+        Assert.Contains("Targets=2,", readMessage);
+        Assert.Contains("Deleted=0", readMessage);
+
+        var executingMessage = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutingBulkDelete, "WriteTargets");
         Assert.Contains("Executing Bulk Delete", executingMessage);
         Assert.Contains($"Collection='{collection.CollectionNamespace}'", executingMessage);
         Assert.Contains("Strategy=TwoPhase", executingMessage);
-        Assert.Contains("Targets=2", executingMessage);
+        Assert.Contains("Targets=2,", executingMessage);
+        var executedMessage = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutedBulkDelete, "WriteTargets");
+        Assert.Contains("Deleted=2", executedMessage);
 
         // Pin the DiagnosticSource payload too, not just the ILogger message: Strategy must be carried on the
         // event data itself (not re-derived from TargetCount), and the payload's own message generator must
         // render the same "Strategy=TwoPhase" text as the ILogger path above.
         var executingEventData = diagnosticSpy.Payloads.OfType<MongoBulkDeleteEventData>()
-            .Single(e => e.TargetCount == 2 && e.DeleteCount == 0);
+            .Single(e => e.TargetCount == 2 && e.DeleteCount == 0 && e.Command != null);
         Assert.Equal("TwoPhase", executingEventData.Strategy);
+        Assert.Equal("WriteTargets", executingEventData.Phase);
         Assert.Contains("Strategy=TwoPhase", executingEventData.ToString());
     }
 

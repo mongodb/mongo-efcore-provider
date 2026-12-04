@@ -44,6 +44,21 @@ internal enum MongoBulkStrategy
 }
 
 /// <summary>
+/// The values of <c>Phase</c> on the bulk operation event data: the database round trip an event describes.
+/// </summary>
+internal static class MongoBulkPhase
+{
+    /// <summary>The one server command of a <see cref="MongoBulkStrategy.SingleCommand"/> operation.</summary>
+    public const string Command = "Command";
+
+    /// <summary>The read that collects the target <c>_id</c>s of a <see cref="MongoBulkStrategy.TwoPhase"/> operation.</summary>
+    public const string ReadTargets = "ReadTargets";
+
+    /// <summary>One batch of writes by <c>_id</c> of a <see cref="MongoBulkStrategy.TwoPhase"/> operation.</summary>
+    public const string WriteTargets = "WriteTargets";
+}
+
+/// <summary>
 /// Compile-time plan describing a bulk <c>ExecuteDelete</c>/<c>ExecuteUpdate</c> operation, produced by the query
 /// pipeline and consumed by <see cref="MongoBulkOperationExecutor"/> at execution time. The delegates defer the
 /// (runtime, parameter-dependent) translation of the filter / update / target-id query to the Query area while the
