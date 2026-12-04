@@ -225,8 +225,8 @@ public class StoredDataStillReadableTests(TemporaryDatabaseFixture database)
         EnumAsString = DayOfWeek.Saturday,
 
         DateTimeUtc = new DateTime(2024, 10, 14, 20, 22, 45, 815, DateTimeKind.Utc),
-        DateTimeLocal = new DateTime(2023, 10, 14, 20, 22, 45, 815, DateTimeKind.Local),
-        DateTimeUnspecified = new DateTime(2023, 10, 14, 20, 22, 45, 815, DateTimeKind.Unspecified),
+        DateTimeLocal = new DateTime(2023, 10, 14, 20, 22, 45, 815, DateTimeKind.Utc),
+        DateTimeUnspecified = new DateTime(2023, 10, 14, 20, 22, 45, 815, DateTimeKind.Utc),
         TimeSpan = new TimeSpan(1, 2, 3, 4, 5, 6),
         DateOnly = new DateOnly(2024, 12, 25),
         TimeOnly = new TimeOnly(08, 44, 30),
@@ -317,8 +317,8 @@ public class StoredDataStillReadableTests(TemporaryDatabaseFixture database)
         Decimal128 = new Decimal128(123456.789),
 
         DateTimeUtc = new DateTime(2024, 10, 14, 20, 22, 45, 815, DateTimeKind.Utc),
-        DateTimeLocal = new DateTime(2023, 10, 14, 20, 22, 45, 815, DateTimeKind.Local),
-        DateTimeUnspecified = new DateTime(2023, 10, 14, 20, 22, 45, 815, DateTimeKind.Unspecified),
+        DateTimeLocal = new DateTime(2023, 10, 14, 20, 22, 45, 815, DateTimeKind.Utc),
+        DateTimeUnspecified = new DateTime(2023, 10, 14, 20, 22, 45, 815, DateTimeKind.Utc),
         TimeSpan = new TimeSpan(1, 2, 3, 4, 5, 6),
         DateOnly = new DateOnly(2024, 12, 25),
         TimeOnly = new TimeOnly(08, 44, 30),

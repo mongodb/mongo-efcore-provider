@@ -126,7 +126,13 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
     public void ExecuteUpdate_setter_non_utc_throws_and_utc_works()
     {
         var collection = SeedOrder();
-        using var db = SingleEntityDbContext.Create(collection, ConfigureOrder);
+        // EF9's ExecuteUpdate cannot translate an entity with owned navigations, and the setters under test only touch scalars.
+        using var db = SingleEntityDbContext.Create(
+            collection, mb => mb.Entity<Order>(b =>
+            {
+                b.Ignore(o => o.Shipment);
+                b.Ignore(o => o.Lines);
+            }));
 
         AssertRejected(() => db.Entities.ExecuteUpdate(s => s.SetProperty(o => o.OrderDate, Unspecified)));
         Assert.Equal(Utc, collection.Find(FilterDefinition<Order>.Empty).Single().OrderDate);

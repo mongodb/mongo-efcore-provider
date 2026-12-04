@@ -97,9 +97,12 @@ Functional (`FunctionalTests`), each asserting the opt-out restores current beha
 - `ExecuteUpdate` setter with a non-Utc value throws (EF9+).
 - `HasDateTimeKind(Local)` property accepts `Local`, rejects `Unspecified`.
 
-Specification tests: `Where_Join_Exists` and `Where_Join_Exists_Inequality` use `Unspecified` dates. Change them to
-`DateTimeKind.Utc` so the MQL baselines no longer depend on the host zone. Any other spec test that now throws is
-baselined with `// Fails` plus a `docs/failing-spec-tests.md` entry, never skipped.
+Specification tests: EF Core's inherited test bodies use `DateTime` literals with `Kind=Unspecified` (for example
+`new DateTime(1998, 1, 1)`), which this repo cannot edit. Every spec failure the check caused was such an inherited
+body, so the spec test store (`MongoTestStore.AddProviderOptions`) opts out with `AllowNonUtcDateTimes()` and a
+comment pointing at `FunctionalTests/Serialization/NonUtcDateTime*Tests` for the real coverage. This refines the
+original plan to baseline with `// Fails`: nothing is baselined. The two owned overrides `Where_Join_Exists` and
+`Where_Join_Exists_Inequality` use `DateTimeKind.Utc` literals so their MQL baselines no longer depend on the host zone.
 
 Verification: full suite on EF8, EF9, EF10 and EF11 (`/test-all`) with `MONGODB_URI` and `ATLAS_URI` unset. Guard
 tests are proven to discriminate by mutation (remove the check, confirm the tests fail).

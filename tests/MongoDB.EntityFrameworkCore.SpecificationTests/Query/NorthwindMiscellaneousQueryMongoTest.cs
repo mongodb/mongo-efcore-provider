@@ -1436,7 +1436,7 @@ Customers.{ "$project" : { "_outer" : "$$ROOT", "_id" : 0 } }, { "$lookup" : { "
         await AssertNoMultiCollectionQuerySupport(() => AssertQuery(
             async,
             ss => ss.Set<Customer>().Where(c =>
-                c.CustomerID == "ALFKI" && c.Orders.Exists(o => o.OrderDate == new DateTime(2008, 10, 24)))));
+                c.CustomerID == "ALFKI" && c.Orders.Exists(o => o.OrderDate == new DateTime(2008, 10, 24, 0, 0, 0, DateTimeKind.Utc)))));
     }
 
     public override async Task Where_Join_Exists_Inequality(bool async)
@@ -1445,7 +1445,7 @@ Customers.{ "$project" : { "_outer" : "$$ROOT", "_id" : 0 } }, { "$lookup" : { "
         await AssertNoMultiCollectionQuerySupport(() => AssertQuery(
             async,
             ss => ss.Set<Customer>().Where(c =>
-                c.CustomerID == "ALFKI" && c.Orders.Exists(o => o.OrderDate != new DateTime(2008, 10, 24)))));
+                c.CustomerID == "ALFKI" && c.Orders.Exists(o => o.OrderDate != new DateTime(2008, 10, 24, 0, 0, 0, DateTimeKind.Utc)))));
     }
 
     public override async Task Where_Join_Exists_Constant(bool async)
