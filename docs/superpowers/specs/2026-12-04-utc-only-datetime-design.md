@@ -14,7 +14,8 @@ kind throws. MongoDB has no equivalent of `timestamp without time zone`, so the 
 ## Decisions (agreed)
 
 - The provider throws `InvalidOperationException` for `DateTime` values with `Kind=Unspecified` or `Kind=Local`
-  wherever it converts a `DateTime` to BSON.
+  wherever it converts a `DateTime` to BSON, or hands one to the driver to convert (with the gaps listed in
+  `BREAKING-CHANGES.md`).
 - The opt-out is a **context option** (not an `AppContext` switch): `o.AllowNonUtcDateTimes()` on
   `MongoDbContextOptionsBuilder`. It restores today's behaviour exactly.
 - Properties configured with `HasDateTimeKind(DateTimeKind.Local)` (or `BsonDateTimeOptions(Kind = Local)`) keep
@@ -26,13 +27,16 @@ kind throws. MongoDB has no equivalent of `timestamp without time zone`, so the 
 
 ## Scope
 
-In scope, on this branch (driver-LINQ query path only; the native translator is not on this base and will pick the
-check up from the shared serializer when it rebases):
+In scope, on this branch (driver-LINQ query path only; the native translator is not on this base, and when it rebases it
+must call the shared rule, `UtcDateTimeSerializer.Validate`, where it puts constants and parameter values into a query, as
+the driver-LINQ translation does; see "Query values" below):
 
 - `SaveChanges` inserts, updates and replaces, including owned and nested entities and collections or arrays of
   `DateTime`, and `DateTime?`.
-- Query constants and parameters compared to a `DateTime` property.
-- `ExecuteUpdate` setter values.
+- Query constants and parameters, wherever they appear in the query (compared with a property, next to a computed value
+  such as `e.Date.AddDays(1)`, as the receiver of a method, in a `Contains` list, a projection or a conditional), and values
+  the driver evaluates on the client (`new DateTime(...)`, `DateTime.Now`).
+- `ExecuteUpdate` setter values, including values inside a setter that reads the document.
 - Value converters whose provider type is `DateTime`.
 
 Out of scope: `DateTimeOffset` (already unambiguous), `DateOnly`, reads (deserialization is unchanged).
@@ -57,10 +61,16 @@ Out of scope: `DateTimeOffset` (already unambiguous), `DateOnly`, reads (deseria
 - `CreateTypeSerializer(Type, IReadOnlyProperty?)`, `CreateTypeSerializer(IReadOnlyProperty)` and
   `GetPropertySerializationInfo` become instance methods, so the flag flows through every nested creation
   (nullable, array, collection, dictionary, value-converter provider type).
-- Callers that serialize get the injected factory: `EntitySerializer` (already has it), the shaped-query and
-  LINQ-translating visitors (already have it), `MongoUpdate` write paths (reached through `MongoDatabaseWrapper`).
-- Read-only callers (`BsonBinding`, `MongoEFDiscriminator`, `QueryableEncryptionSchemaGenerator`) never serialize a
-  `DateTime`. They use a static non-validating path that preserves today's serializers.
+- Write paths get the injected factory: `MongoUpdate` (reached through `MongoDatabaseWrapper`; the factory parameter of
+  `MongoUpdate.CreateAll` is required, so a caller cannot silently ignore the option) and the constant setter values of
+  `ExecuteUpdate` (the shaped-query visitor's `SerializeConstant`).
+- Everything else uses the static `BsonSerializerFactory.NonValidating`, which returns today's serializers: reading
+  (`BsonBinding`), the field serializers handed to driver LINQ (`EntitySerializer.TryGetMemberSerializationInfo` and the
+  LINQ-translating visitor's `Mql.Field` serializers; see "Query values"), discriminator values (`MongoEFDiscriminator`)
+  and the generated Queryable Encryption schema (`QueryableEncryptionSchemaGenerator`). The last one does serialize a
+  `DateTime`: the `min`/`max` bounds of `IsEncryptedForRange` on a `DateTime` property. Those bounds are schema metadata,
+  not stored data, and are deliberately not validated, so an `Unspecified` bound is still converted through the host time
+  zone (a known gap, listed in `BREAKING-CHANGES.md`; candidate for a follow-up ticket).
 
 ### Validating serializer
 
@@ -74,12 +84,42 @@ Out of scope: `DateTimeOffset` (already unambiguous), `DateOnly`, reads (deseria
   `ApplyBsonRepresentation` keeps working.
 - Selection in the factory: with `allowNonUtcDateTimes` the existing `DateTimeSerializer` instances are returned
   untouched; otherwise the wrapper over the instance matching the property's `DateTimeKind`.
+- Equality compares the inner serializer and the `Local` allowance, not the property name (which only feeds the message).
+- The rule is one internal static, `UtcDateTimeSerializer.Validate(DateTime value, bool allowLocal, string? propertyName)`,
+  which the serializer and the query translation share.
+
+### Query values
+
+The validating serializer is used only where the provider writes values itself. It cannot be the field serializer for
+queries: driver LINQ requires both operands of a comparison, conditional (`?:`) or coalesce (`??`) to have equal
+serializers, and it gives computed values such as `e.Date.AddDays(1)` the plain driver `DateTimeSerializer`, which no
+wrapper can equal. With the wrapper as the field serializer, `e.Date == e.Other`, `e.Date.AddDays(1) > e.Other` and similar
+queries could not be translated, and a value compared with a computed value was serialized by the driver's serializer
+without any check. So the field serializers handed to driver LINQ are the driver's own (as before this change), and query
+values are validated by `MongoEFToLinqTranslatingExpressionVisitor` where they enter the translated tree, which it does
+for every execution with the `QueryContext`, so parameter values are known:
+
+- every constant, every query parameter (replaced by its value there), and every `DateTime` expression that references
+  nothing from the documents, which the driver would evaluate on the client (`new DateTime(2008, 10, 24)`, `DateTime.Now`,
+  `DateTime.Now.ToUniversalTime()`; the evaluated value is what is checked, not its parts);
+- each element of a sequence of `DateTime` or `DateTime?` (a `Contains` list);
+- this covers query filters and projections, the filters of `ExecuteUpdate`/`ExecuteDelete`, and the bodies of
+  `ExecuteUpdate` setters that read the document, which are all translated through this visitor.
+
+A value compared directly with a property (`==`, `!=`, `<`, `<=`, `>`, `>=`, `Equals`, or as an element of a `Contains`
+list; the property may be owned, shadow through `EF.Property`, or nullable) is serialized by the driver with that
+property's serializer, so it gets the property's treatment, as for a write: the message names the property, a `Local`
+value is accepted when the property is configured as `Local`, and for a property with a value converter the converted
+value is checked when it is a `DateTime` (and nothing is checked when it is not). Everywhere else the value must be `Utc`
+(or `MinValue`/`MaxValue`). A value compared with
+`DateTimeOffset.DateTime` or `.Date` may also be `Unspecified`: EF-473 takes it as the same wall-clock value, with no time
+zone conversion. With `AllowNonUtcDateTimes()` the visitor checks nothing.
 
 ## Error handling
 
-Failure surfaces at serialization time: during `SaveChanges` the exception propagates before any batch is sent for
-that entry; in queries it surfaces while building the filter. No partial-write concern beyond what
-`SaveChanges` already has.
+Failure surfaces before anything is sent: during `SaveChanges` the exception propagates from serialization before any
+batch is sent for that entry; in queries and `ExecuteUpdate`/`ExecuteDelete` it surfaces while the query is translated for
+the execution. No partial-write concern beyond what `SaveChanges` already has.
 
 ## Testing
 
@@ -90,12 +130,17 @@ Unit (`UnitTests`):
 - Factory: wrapper returned by default (including nullable, array, collection, converter provider type), unwrapped
   with the opt-out.
 
-Functional (`FunctionalTests`), each asserting the opt-out restores current behaviour:
+Functional (`FunctionalTests`), each shape also run with the opt-out to assert it restores current behaviour:
 - Insert and update with `Unspecified` and `Local` throw; `Utc` round-trips.
 - Owned entity, `DateTime?` and `DateTime` collection cases.
 - Query constant and parameter with a non-Utc value throw; `Utc` matches.
 - `ExecuteUpdate` setter with a non-Utc value throws (EF9+).
 - `HasDateTimeKind(Local)` property accepts `Local`, rejects `Unspecified`.
+- Query shapes with two `DateTime` operands (property against property, including nullable, owned and shadow; in
+  `Where`, `Select`, `?:`, `??`, `OrderBy`; against `AddDays` results), with Utc data, return the right rows in strict mode
+  and with the opt-out; non-Utc values next to driver-serialized operands (`e.Date.AddDays(1) > u`, `u.AddDays(e.Count)`,
+  `DateTimeOffset.UtcDateTime`/`.DateTime`, self-referencing `ExecuteUpdate` setters) are rejected in strict mode and
+  converted as before with the opt-out; a `Local` value is accepted only in a direct comparison with a `Local` property.
 
 Specification tests: EF Core's inherited test bodies use `DateTime` literals with `Kind=Unspecified` (for example
 `new DateTime(1998, 1, 1)`), which this repo cannot edit. Every spec failure the check caused was such an inherited
@@ -105,7 +150,8 @@ original plan to baseline with `// Fails`: nothing is baselined. The two owned o
 `Where_Join_Exists_Inequality` use `DateTimeKind.Utc` literals so their MQL baselines no longer depend on the host zone.
 
 Verification: full suite on EF8, EF9, EF10 and EF11 (`/test-all`) with `MONGODB_URI` and `ATLAS_URI` unset. Guard
-tests are proven to discriminate by mutation (remove the check, confirm the tests fail).
+tests are proven to discriminate by mutation (remove the check, confirm the tests fail; put the validating serializer
+back on query fields, confirm the two-operand query tests fail).
 
 ## Docs
 

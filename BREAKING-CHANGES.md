@@ -12,12 +12,22 @@ A `DateTime` with `Kind=Unspecified` or `Kind=Local` was converted to UTC with `
 
 #### New behavior
 
-The provider throws `InvalidOperationException` when it would convert a `DateTime` with `Kind=Unspecified` or `Kind=Local` to BSON. The message names the property (where there is one) and the kind, and points at the opt-out. This applies to inserts, updates and replaces (including owned entities, `DateTime?`, and collections or arrays of `DateTime`), to query constants and parameters (including a `Contains` over a list of `DateTime`), and to `ExecuteUpdate` setter values (EF Core 9 and later).
+The provider throws `InvalidOperationException` when it would convert a `DateTime` with `Kind=Unspecified` or `Kind=Local` to BSON, or hand one to the driver to convert. The message names the property (where there is one) and the kind, and points at the opt-out. This applies to:
 
-- A scalar `DateTime` property configured with `HasDateTimeKind(DateTimeKind.Local)` (or `[BsonDateTimeOptions(Kind = DateTimeKind.Local)]`) keeps accepting `Local` values. `Unspecified` is still rejected for it. This applies to the property's own value only: it does not apply to the elements of a collection or array property, or to a `DateTime` produced by a value converter, neither of which ever honored those settings.
+- inserts, updates and replaces, including owned entities, `DateTime?`, and collections or arrays of `DateTime`;
+- query constants and parameters wherever they appear in a query: compared with a property, next to a computed value such as `e.Date.AddDays(1)`, as the receiver of a method such as `start.AddDays(e.Count)`, compared with `DateTimeOffset.UtcDateTime`, in a projection, a conditional or a `??`, and each element of a list used with `Contains`;
+- `DateTime` values that a query computes without reading the documents, which the driver evaluates on the client, such as `new DateTime(2008, 10, 24)` or `DateTime.Now` written in the query. The evaluated value is what counts: `DateTime.Now.ToUniversalTime()` and `DateTime.UtcNow` are accepted;
+- `ExecuteUpdate` and `ExecuteDelete` filters, and `ExecuteUpdate` setter values, including values inside a setter that reads the document such as `s.SetProperty(o => o.Due, o => start.AddDays(o.Days))` (EF Core 9 and later).
+
+Queries that compare two `DateTime` values from the documents (for example `e.Date > e.Other`, `e.Date.AddDays(1) > e.Other`, `e.Optional ?? e.Date`) are unaffected.
+
+- A scalar `DateTime` property configured with `HasDateTimeKind(DateTimeKind.Local)` (or `[BsonDateTimeOptions(Kind = DateTimeKind.Local)]`) keeps accepting `Local` values. `Unspecified` is still rejected for it. This applies to the property's own value only: it does not apply to the elements of a collection or array property, or to a `DateTime` produced by a value converter, neither of which ever honored those settings. In a query, a `Local` value is accepted where it is compared directly with such a property (`==`, `!=`, `<`, `<=`, `>`, `>=`, `Equals`, or as an element of a list used with `Contains`), as in `o.LocalCreated < DateTime.Now`; anywhere else (for example next to `o.LocalCreated.AddDays(1)`, or in a projection, a conditional or a `??`) it must be `Utc`.
+- For a property with a value converter, a query value compared with it is checked after conversion, as for a write: only when the provider type is `DateTime`.
+- A value compared with `DateTimeOffset.DateTime` or `DateTimeOffset.Date` may also be `Unspecified`: it is compared as the same wall-clock value, with no time zone conversion. `Local` is rejected there.
 - `DateTime.MinValue` and `DateTime.MaxValue` (and so `default(DateTime)`) are accepted whatever their kind.
 - Reading is unchanged.
 - Not covered: `DateTime` values inside a `Dictionary<string, DateTime>`. The provider creates the dictionary serializer without a value serializer, so the driver resolves the `DateTime` serializer from its own registry and the check does not run. No test covers this.
+- Not covered: the `min` and `max` bounds given to `IsEncryptedForRange` for a `DateTime` property. They are written into the generated Queryable Encryption schema, not into documents, and are still converted through the host's time zone; the provider's own test uses an `Unspecified` bound (`new DateTime(1900, 01, 01)`). Use `Utc` bounds.
 - A tracked `DateTime` whose only change is its `Kind` (same ticks) is not detected as a change by EF Core, because `DateTime` equality ignores `Kind`. It is not written, so it is not validated.
 
 #### Why
