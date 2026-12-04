@@ -4,6 +4,41 @@ Please note that this provider **does not follow traditional semantic versioning
 
 In order to evolve the provider as we introduce new features, we will be using the minor version number for breaking and significant changes to our EF Core provider. Please bear this in mind when upgrading to newer versions of the MongoDB EF Core Provider and ensure you read the release notes and this document for the latest in breaking change information.
 
+### `DateTime` values must have `Kind=Utc`; `Unspecified` and `Local` throw unless `AllowNonUtcDateTimes()` is set
+
+#### Old behavior
+
+A `DateTime` with `Kind=Unspecified` or `Kind=Local` was converted to UTC with `DateTime.ToUniversalTime()` when stored, and when used as a query constant or parameter. `Unspecified` was treated as the host machine's local time zone, so the stored instant depended on the time zone of the machine running the application. Values were read back with `Kind=Utc`, so on a non-UTC host an `Unspecified` value did not round-trip: with a host in `Europe/London` on 24 Oct 2008 (BST, UTC+1), `new DateTime(2008, 10, 24)` was stored as `2008-10-23T23:00:00Z` and read back as `2008-10-23 23:00:00`.
+
+#### New behavior
+
+The provider throws `InvalidOperationException` when it would convert a `DateTime` with `Kind=Unspecified` or `Kind=Local` to BSON. The message names the property (where there is one) and the kind, and points at the opt-out. This applies to inserts, updates and replaces (including owned entities, `DateTime?`, and collections or arrays of `DateTime`), to query constants and parameters (including a `Contains` over a list of `DateTime`), and to `ExecuteUpdate` setter values (EF Core 9 and later).
+
+- A scalar `DateTime` property configured with `HasDateTimeKind(DateTimeKind.Local)` (or `[BsonDateTimeOptions(Kind = DateTimeKind.Local)]`) keeps accepting `Local` values. `Unspecified` is still rejected for it. This applies to the property's own value only: it does not apply to the elements of a collection or array property, or to a `DateTime` produced by a value converter, neither of which ever honored those settings.
+- `DateTime.MinValue` and `DateTime.MaxValue` (and so `default(DateTime)`) are accepted whatever their kind.
+- Reading is unchanged.
+- Not covered: `DateTime` values inside a `Dictionary<string, DateTime>`. The provider creates the dictionary serializer without a value serializer, so the driver resolves the `DateTime` serializer from its own registry and the check does not run. No test covers this.
+- A tracked `DateTime` whose only change is its `Kind` (same ticks) is not detected as a change by EF Core, because `DateTime` equality ignores `Kind`. It is not written, so it is not validated.
+
+#### Why
+
+A BSON date is an absolute UTC instant. A value whose kind is not `Utc` is ambiguous, and converting it with the host's time zone made stored data and query results depend on where the application ran. Npgsql takes the same position for `timestamp with time zone`.
+
+#### Mitigations
+
+Use `DateTime.UtcNow`, `DateTime.SpecifyKind(value, DateTimeKind.Utc)` or `value.ToUniversalTime()`. For elements of a collection or array, use `Utc` values. To keep the old behavior exactly, including conversion through the host's local time zone and `Unspecified` treated as local, set `AllowNonUtcDateTimes()` for the context:
+
+```csharp
+// Before: depended on the host time zone
+order.OrderDate = new DateTime(2008, 10, 24);
+
+// After: explicit
+order.OrderDate = new DateTime(2008, 10, 24, 0, 0, 0, DateTimeKind.Utc);
+
+// Or restore the previous conversion for a context
+optionsBuilder.UseMongoDB(connectionString, databaseName, o => o.AllowNonUtcDateTimes());
+```
+
 ### A `byte[]` row version is now generated and stored as `_version`; a row version of any other unsupported type is rejected
 
 #### Old behavior
