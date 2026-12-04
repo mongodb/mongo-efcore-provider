@@ -17,6 +17,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using MongoDB.Bson.Serialization.Serializers;
+using MongoDB.EntityFrameworkCore.Extensions;
 using MongoDB.EntityFrameworkCore.Metadata.Conventions;
 using MongoDB.EntityFrameworkCore.Serializers;
 
@@ -107,5 +108,43 @@ public class BsonSerializerFactoryDateTimeTests
     public void NonValidating_never_wraps()
     {
         Assert.Same(DateTimeSerializer.Instance, BsonSerializerFactory.NonValidating.CreateTypeSerializer(typeof(DateTime)));
+    }
+
+    private static void Serialize(MongoDB.Bson.Serialization.IBsonSerializer serializer, DateTime value)
+    {
+        var document = new MongoDB.Bson.BsonDocument();
+        using var writer = new MongoDB.Bson.IO.BsonDocumentWriter(document);
+        writer.WriteStartDocument();
+        writer.WriteName("v");
+        serializer.Serialize(MongoDB.Bson.Serialization.BsonSerializationContext.CreateRoot(writer), default, value);
+        writer.WriteEndDocument();
+    }
+
+    [Fact]
+    public void Converter_property_with_DateTime_provider_type_names_the_property_when_rejecting()
+    {
+        // A finalized runtime model is needed so that the property has a type mapping carrying the converter.
+        using var db = new ConverterContext();
+        var property = db.Model.FindEntityType(typeof(Entity))!.FindProperty("When")!;
+        Assert.NotNull(property.FindTypeMapping()!.Converter);
+        var unspecified = new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified);
+
+        var strict = new BsonSerializerFactory().CreateTypeSerializer(property);
+        var exception = Assert.Throws<InvalidOperationException>(() => Serialize(strict, unspecified));
+        Assert.Contains("Entity.When", exception.Message);
+        Assert.Contains("AllowNonUtcDateTimes", exception.Message);
+
+        // Under the opt-out the provider type keeps using the plain driver serializer, exactly as before.
+        var lenient = new BsonSerializerFactory(() => true).CreateTypeSerializer(property);
+        Serialize(lenient, unspecified);
+    }
+
+    private class ConverterContext : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseMongoDB("mongodb://localhost:27017", "unit");
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Entity>().Property(e => e.When).HasConversion(v => v.AddDays(1), v => v.AddDays(-1));
     }
 }

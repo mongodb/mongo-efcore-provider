@@ -149,7 +149,7 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         using (var db = SingleEntityDbContext.Create(collection, ConfigureOrder))
         {
             db.Entities.Add(new Order {OrderDate = Utc, Shipment = new Shipment {Dispatched = Unspecified}});
-            AssertRejected(() => db.SaveChanges());
+            AssertRejected(() => db.SaveChanges(), "Shipment.Dispatched");
         }
 
         using (var db = SingleEntityDbContext.Create(collection, ConfigureOrder))
@@ -192,7 +192,8 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         using (var db = SingleEntityDbContext.Create(collection, ConfigureOrder))
         {
             db.Entities.Add(new Order {OrderDate = Utc, Reminders = [Utc, Unspecified]});
-            AssertRejected(() => db.SaveChanges());
+            // Elements have no property, so the message names the kind instead.
+            AssertRejected(() => db.SaveChanges(), "Kind=Unspecified");
         }
 
         using (var db = SingleEntityDbContext.Create(collection, ConfigureOrder))
@@ -315,6 +316,6 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
 
         using var bad = SingleEntityDbContext.Create(badCollection, ConfigureBad);
         bad.Entities.Add(new ConvertedOrder {When = Utc});
-        AssertRejected(() => bad.SaveChanges());
+        AssertRejected(() => bad.SaveChanges(), "ConvertedOrder.When");
     }
 }

@@ -25,27 +25,32 @@ internal static class NonUtcDateTimeTestHelpers
     public static readonly DateTime Local = new(2008, 10, 24, 12, 0, 0, DateTimeKind.Local);
     public static readonly DateTime Utc = new(2008, 10, 24, 12, 0, 0, DateTimeKind.Utc);
 
-    public static void AssertRejected(Action action)
+    public static void AssertRejected(Action action, string? expectedFragment = null)
     {
         // The driver may wrap what the serializer throws, so look for ours anywhere in the chain.
         var exception = Record.Exception(action);
         Assert.NotNull(exception);
-        AssertIsRejection(exception);
+        AssertIsRejection(exception, expectedFragment);
     }
 
-    public static async Task AssertRejectedAsync(Func<Task> action)
+    public static async Task AssertRejectedAsync(Func<Task> action, string? expectedFragment = null)
     {
         var exception = await Record.ExceptionAsync(action);
         Assert.NotNull(exception);
-        AssertIsRejection(exception);
+        AssertIsRejection(exception, expectedFragment);
     }
 
-    private static void AssertIsRejection(Exception exception)
+    private static void AssertIsRejection(Exception exception, string? expectedFragment)
     {
         for (var e = exception; e != null; e = e.InnerException)
         {
             if (e is InvalidOperationException && e.Message.Contains("AllowNonUtcDateTimes"))
             {
+                if (expectedFragment != null)
+                {
+                    Assert.Contains(expectedFragment, e.Message);
+                }
+
                 return;
             }
         }

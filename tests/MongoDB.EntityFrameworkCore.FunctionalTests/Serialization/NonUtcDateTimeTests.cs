@@ -38,7 +38,7 @@ public class NonUtcDateTimeTests(TemporaryDatabaseFixture database) : BaseSerial
         using var db = SingleEntityDbContext.Create(collection);
         db.Entities.Add(new Order {OrderDate = DateTime.SpecifyKind(Utc, kind)});
 
-        AssertRejected(() => db.SaveChanges());
+        AssertRejected(() => db.SaveChanges(), "Order.OrderDate");
         Assert.Equal(0, collection.CountDocuments(FilterDefinition<Order>.Empty));
     }
 
