@@ -16,42 +16,18 @@
 
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Driver;
-using MongoDB.EntityFrameworkCore.Extensions;
+using static MongoDB.EntityFrameworkCore.FunctionalTests.Serialization.NonUtcDateTimeTestHelpers;
 
 namespace MongoDB.EntityFrameworkCore.FunctionalTests.Serialization;
 
 public class NonUtcDateTimeTests(TemporaryDatabaseFixture database) : BaseSerializationTests(database)
 {
-    private static readonly DateTime Unspecified = new(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified);
-    private static readonly DateTime Local = new(2008, 10, 24, 12, 0, 0, DateTimeKind.Local);
-    private static readonly DateTime Utc = new(2008, 10, 24, 12, 0, 0, DateTimeKind.Utc);
-
     private class Order : BaseIdEntity
     {
         public DateTime OrderDate { get; set; }
         public DateTime? ShippedDate { get; set; }
         public string Status { get; set; } = "new";
     }
-
-    private static void AssertRejected(Action action)
-    {
-        // The driver may wrap what the serializer throws, so look for ours anywhere in the chain.
-        var exception = Record.Exception(action);
-        Assert.NotNull(exception);
-        for (var e = exception; e != null; e = e.InnerException)
-        {
-            if (e is InvalidOperationException && e.Message.Contains("AllowNonUtcDateTimes"))
-            {
-                return;
-            }
-        }
-
-        Assert.Fail($"Expected the non-Utc DateTime rejection but got: {exception}");
-    }
-
-    private static Action<DbContextOptionsBuilder> AllowNonUtc(IMongoCollection<Order> collection)
-        => o => o.UseMongoDB(
-            collection.Database.Client, collection.Database.DatabaseNamespace.DatabaseName, m => m.AllowNonUtcDateTimes());
 
     [Theory]
     [InlineData(DateTimeKind.Unspecified)]
