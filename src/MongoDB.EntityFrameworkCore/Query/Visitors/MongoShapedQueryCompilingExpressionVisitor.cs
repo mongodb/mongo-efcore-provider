@@ -620,7 +620,7 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
             var setDoc = new BsonDocument();
             foreach (var setter in setters)
             {
-                setDoc[GetSetElementKey(setter.Property)] = SerializeConstant(queryContext, setter);
+                setDoc[GetSetElementKey(setter.Property)] = SerializeConstant(queryContext, bsonSerializerFactory, setter);
             }
 
             return new BsonDocumentUpdateDefinition<BsonDocument>(new BsonDocument("$set", setDoc));
@@ -643,7 +643,7 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
                 // Inside an aggregation stage a '$'-prefixed string is a field path/variable and a document can be
                 // an operator expression, so constant values must be wrapped in $literal to be stored as data.
                 setStageDoc[GetSetElementKey(setter.Property)] =
-                    new BsonDocument("$literal", SerializeConstant(queryContext, setter));
+                    new BsonDocument("$literal", SerializeConstant(queryContext, bsonSerializerFactory, setter));
             }
         }
 
@@ -670,7 +670,7 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
     /// </remarks>
     private static string GetSetElementKey(IProperty property)
     {
-        var info = BsonSerializerFactory.GetPropertySerializationInfo(property);
+        var info = BsonSerializerFactory.NonValidating.GetPropertySerializationInfo(property);
         return info.ElementPath is { Count: > 0 } path ? string.Join('.', path) : info.ElementName;
     }
 
@@ -679,10 +679,11 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
     /// using the same property serializer the write pipeline uses, so enum / Guid / representation handling matches
     /// inserts and SaveChanges updates.
     /// </summary>
-    private static BsonValue SerializeConstant(QueryContext queryContext, MongoNonQueryExpression.Setter setter)
+    private static BsonValue SerializeConstant(
+        QueryContext queryContext, BsonSerializerFactory bsonSerializerFactory, MongoNonQueryExpression.Setter setter)
     {
         var value = EvaluateToConstant(queryContext, setter);
-        var serializationInfo = BsonSerializerFactory.GetPropertySerializationInfo(setter.Property);
+        var serializationInfo = bsonSerializerFactory.GetPropertySerializationInfo(setter.Property);
         return serializationInfo.SerializeValue(value);
     }
 

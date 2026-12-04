@@ -407,7 +407,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
                         }
 
                         var mqlField = MqlFieldMethodInfo.MakeGenericMethod(doc.Type, efProperty.ClrType);
-                        var serializer = BsonSerializerFactory.CreateTypeSerializer(efProperty);
+                        var serializer = _bsonSerializerFactory.CreateTypeSerializer(efProperty);
                         var callExpression = Expression.Call(null, mqlField, doc,
                             Expression.Constant(efProperty.GetElementName()),
                             Expression.Constant(serializer));
@@ -495,7 +495,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
                         }
 
                         var mqlField = MqlFieldMethodInfo.MakeGenericMethod(doc.Type, memberProperty.ClrType);
-                        var serializer = BsonSerializerFactory.CreateTypeSerializer(memberProperty);
+                        var serializer = _bsonSerializerFactory.CreateTypeSerializer(memberProperty);
                         var callExpression = Expression.Call(null, mqlField, doc,
                             Expression.Constant(memberProperty.GetElementName()),
                             Expression.Constant(serializer));

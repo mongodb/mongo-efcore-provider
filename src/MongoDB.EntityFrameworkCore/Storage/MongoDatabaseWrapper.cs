@@ -30,6 +30,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.Diagnostics;
 using MongoDB.EntityFrameworkCore.Extensions;
+using MongoDB.EntityFrameworkCore.Serializers;
 
 namespace MongoDB.EntityFrameworkCore.Storage;
 
@@ -48,6 +49,10 @@ public class MongoDatabaseWrapper : Database
     private readonly IDiagnosticsLogger<DbLoggerCategory.Update> _updateLogger;
     private readonly IDiagnosticsLogger<DbLoggerCategory.Database.Transaction> _transactionLogger;
     private readonly TransactionOptions _transactionOptions = new();
+    private BsonSerializerFactory? _bsonSerializerFactory;
+
+    private BsonSerializerFactory BsonSerializerFactory
+        => _bsonSerializerFactory ??= _currentDbContext.Context.GetService<BsonSerializerFactory>();
 
     /// <summary>
     /// Creates a <see cref="MongoDatabaseWrapper"/> with the required dependencies, client wrapper and logging options.
@@ -82,7 +87,7 @@ public class MongoDatabaseWrapper : Database
     public override int SaveChanges(IList<IUpdateEntry> entries)
     {
         var rootEntries = GetAllChangedRootEntries(entries);
-        var updates = MongoUpdate.CreateAll(rootEntries).ToList();
+        var updates = MongoUpdate.CreateAll(rootEntries, BsonSerializerFactory).ToList();
         AddEntriesPromotedDuringSave(entries);
 
         // Explicit transaction mode
@@ -127,7 +132,7 @@ public class MongoDatabaseWrapper : Database
     public override async Task<int> SaveChangesAsync(IList<IUpdateEntry> entries, CancellationToken cancellationToken = default)
     {
         var rootEntries = GetAllChangedRootEntries(entries);
-        var updates = MongoUpdate.CreateAll(rootEntries).ToList();
+        var updates = MongoUpdate.CreateAll(rootEntries, BsonSerializerFactory).ToList();
         AddEntriesPromotedDuringSave(entries);
 
         // Explicit transaction mode

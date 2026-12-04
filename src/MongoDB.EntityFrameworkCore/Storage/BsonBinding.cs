@@ -213,7 +213,7 @@ internal static class BsonBinding
             return default;
         }
 
-        var serializationInfo = BsonSerializerFactory.GetPropertySerializationInfo(property);
+        var serializationInfo = BsonSerializerFactory.NonValidating.GetPropertySerializationInfo(property);
         if (TryReadElementValue(document, serializationInfo, out T? value))
         {
             if (value == null && !property.IsNullable)
@@ -231,7 +231,7 @@ internal static class BsonBinding
 
     internal static T? GetPropertyValueAtElement<T>(BsonDocument document, string elementName, IReadOnlyProperty property)
     {
-        var serializationInfo = BsonSerializerFactory.GetPropertySerializationInfo(property);
+        var serializationInfo = BsonSerializerFactory.NonValidating.GetPropertySerializationInfo(property);
 
         // Intentionally drop any ElementPath from the source serialization info: in a projection the
         // value lives at the flat alias name in the projected document, not at the property's original
@@ -260,7 +260,7 @@ internal static class BsonBinding
     internal static T? GetElementValue<T>(BsonDocument document, string elementName)
     {
         var type = typeof(T);
-        var serializationInfo = new BsonSerializationInfo(elementName, BsonSerializerFactory.CreateTypeSerializer(type), type);
+        var serializationInfo = new BsonSerializationInfo(elementName, BsonSerializerFactory.NonValidating.CreateTypeSerializer(type), type);
         if (TryReadElementValue(document, serializationInfo, out T? value) || type.IsNullableType())
         {
             return value;

@@ -53,13 +53,33 @@ public sealed class BsonSerializerFactory
 
     private readonly ConcurrentDictionary<IReadOnlyEntityType, IBsonSerializer> _entitySerializersCache = new();
 
+    private readonly Func<bool> _allowNonUtcDateTimes;
+
+    /// <summary>
+    /// Creates a <see cref="BsonSerializerFactory"/> that only accepts <see cref="DateTimeKind.Utc"/> <see cref="DateTime"/> values.
+    /// </summary>
+    public BsonSerializerFactory()
+        : this(() => false)
+    {
+    }
+
+    internal BsonSerializerFactory(Func<bool> allowNonUtcDateTimes)
+    {
+        _allowNonUtcDateTimes = allowNonUtcDateTimes;
+    }
+
+    /// <summary>
+    /// For call sites that only read: reading is never validated, so this never wraps a <see cref="DateTime"/> serializer.
+    /// </summary>
+    internal static readonly BsonSerializerFactory NonValidating = new(() => true);
+
     internal IBsonSerializer GetEntitySerializer(IReadOnlyEntityType entityType) =>
         _entitySerializersCache.GetOrAdd(entityType, CreateEntitySerializer);
 
     internal IBsonSerializer CreateEntitySerializer(IReadOnlyEntityType entityType) =>
         CreateGenericSerializer(typeof(EntitySerializer<>), [entityType.ClrType], entityType, this);
 
-    internal static IBsonSerializer CreateTypeSerializer(Type type, IReadOnlyProperty? property = null)
+    internal IBsonSerializer CreateTypeSerializer(Type type, IReadOnlyProperty? property = null)
         => type switch
         {
             _ when type == typeof(bool) => BooleanSerializer.Instance,
@@ -139,7 +159,7 @@ public sealed class BsonSerializerFactory
             _ => BsonType.Document
         };
 
-    internal static IBsonSerializer CreateTypeSerializer(IReadOnlyProperty property)
+    internal IBsonSerializer CreateTypeSerializer(IReadOnlyProperty property)
     {
         if (property.FindTypeMapping() is {Converter: { } converter})
         {
@@ -153,7 +173,7 @@ public sealed class BsonSerializerFactory
             : serializer;
     }
 
-    private static IBsonSerializer CreateValueConverterSerializer(ValueConverter converter, IReadOnlyProperty property)
+    private IBsonSerializer CreateValueConverterSerializer(ValueConverter converter, IReadOnlyProperty property)
     {
         if (converter.ModelClrType.IsNullableValueType())
         {
@@ -213,7 +233,7 @@ public sealed class BsonSerializerFactory
             _ => DateTimeSerializer.Instance
         };
 
-    private static IBsonSerializer GetNullableSerializer(Type elementType, IReadOnlyProperty? property)
+    private IBsonSerializer GetNullableSerializer(Type elementType, IReadOnlyProperty? property)
         => CreateGenericSerializer(typeof(NullableSerializer<>), [elementType], CreateTypeSerializer(elementType, property));
 
     private static IBsonSerializer GetArraySerializer(Type type, IBsonSerializer childSerializer)
@@ -281,7 +301,7 @@ public sealed class BsonSerializerFactory
         return CreateGenericSerializer(typeof(EnumerableInterfaceImplementerSerializer<,>), [type, itemType], childSerializer);
     }
 
-    internal static BsonSerializationInfo GetPropertySerializationInfo(IReadOnlyProperty property)
+    internal BsonSerializationInfo GetPropertySerializationInfo(IReadOnlyProperty property)
     {
         var serializer = CreateTypeSerializer(property);
 

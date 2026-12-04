@@ -73,22 +73,29 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
     /// <see cref="IUpdateEntry"/>.
     /// </summary>
     /// <param name="entries">The EF Core-supplied <see cref="IUpdateEntry"/> to process.</param>
+    /// <param name="serializerFactory">
+    /// The <see cref="BsonSerializerFactory"/> to obtain property serializers from, or <see langword="null"/> to use a new one.
+    /// </param>
     /// <returns>An enumeration of <see cref="MongoUpdate"/> that corresponds to these updates.</returns>
-    public static IEnumerable<MongoUpdate> CreateAll(IEnumerable<IUpdateEntry> entries)
-        => entries.Select(Create).OfType<MongoUpdate>();
+    public static IEnumerable<MongoUpdate> CreateAll(
+        IEnumerable<IUpdateEntry> entries, BsonSerializerFactory? serializerFactory = null)
+    {
+        serializerFactory ??= new BsonSerializerFactory();
+        return entries.Select(entry => Create(entry, serializerFactory)).OfType<MongoUpdate>();
+    }
 
-    private static MongoUpdate? Create(IUpdateEntry entry)
+    private static MongoUpdate? Create(IUpdateEntry entry, BsonSerializerFactory serializerFactory)
         => entry.EntityState switch
         {
-            EntityState.Added => ConvertAdded(entry),
-            EntityState.Deleted => ConvertDeleted(entry),
-            EntityState.Modified => ConvertModified(entry),
+            EntityState.Added => ConvertAdded(entry, serializerFactory),
+            EntityState.Deleted => ConvertDeleted(entry, serializerFactory),
+            EntityState.Modified => ConvertModified(entry, serializerFactory),
             EntityState.Detached => null,
             EntityState.Unchanged => null,
             _ => throw new NotSupportedException($"Unexpected entity state: {entry.EntityState}.")
         };
 
-    private static MongoUpdate ConvertAdded(IUpdateEntry entry)
+    private static MongoUpdate ConvertAdded(IUpdateEntry entry, BsonSerializerFactory serializerFactory)
     {
         // An entity removed and another added with the same primary key: EF Core pairs the two entries (the added entry's
         // SharedIdentityEntry is the deleted one) and leaves the deleted one out of the entries to save, as the relational
@@ -96,31 +103,31 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         // would leave a moment with no document, so the document is replaced in one write (EF-490).
         if (entry.SharedIdentityEntry is { EntityState: EntityState.Deleted } removed)
         {
-            return ConvertReplaced(entry, removed);
+            return ConvertReplaced(entry, removed, serializerFactory);
         }
 
         var document = new BsonDocument();
         using var writer = new BsonDocumentWriter(document);
 
         SetStoreGeneratedValues(entry);
-        WriteEntity(writer, entry);
+        WriteEntity(writer, entry, serializerFactory);
 
         return new MongoUpdate(entry, new InsertOneModel<BsonDocument>(document));
     }
 
-    private static MongoUpdate ConvertDeleted(IUpdateEntry entry)
+    private static MongoUpdate ConvertDeleted(IUpdateEntry entry, BsonSerializerFactory serializerFactory)
     {
-        return new MongoUpdate(entry, new DeleteOneModel<BsonDocument>(CreateWhereFilter(entry)));
+        return new MongoUpdate(entry, new DeleteOneModel<BsonDocument>(CreateWhereFilter(entry, serializerFactory)));
     }
 
-    private static MongoUpdate ConvertModified(IUpdateEntry entry)
+    private static MongoUpdate ConvertModified(IUpdateEntry entry, BsonSerializerFactory serializerFactory)
     {
         var document = new BsonDocument();
         using var writer = new BsonDocumentWriter(document);
 
-        var whereFilter = CreateWhereFilter(entry); // Before row version incrementation
+        var whereFilter = CreateWhereFilter(entry, serializerFactory); // Before row version incrementation
         SetStoreGeneratedValues(entry);
-        WriteEntity(writer, entry);
+        WriteEntity(writer, entry, serializerFactory);
 
         var updateDefinition = new BsonDocumentUpdateDefinition<BsonDocument>(new BsonDocument("$set", document));
         return new MongoUpdate(entry, new UpdateOneModel<BsonDocument>(whereFilter, updateDefinition));
@@ -132,15 +139,16 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
     /// concurrency token values <paramref name="removed"/> was loaded with (so a document changed or deleted since is a
     /// conflict, not an upsert), and everything the new entity maps is written, as for an insert.
     /// </summary>
-    private static MongoUpdate ConvertReplaced(IUpdateEntry entry, IUpdateEntry removed)
+    private static MongoUpdate ConvertReplaced(
+        IUpdateEntry entry, IUpdateEntry removed, BsonSerializerFactory serializerFactory)
     {
         var document = new BsonDocument();
         using var writer = new BsonDocumentWriter(document);
 
-        var whereFilter = CreateWhereFilter(entry, removed); // Before row version incrementation
+        var whereFilter = CreateWhereFilter(entry, serializerFactory, removed); // Before row version incrementation
         ContinueRowVersions(entry, removed);
         SetStoreGeneratedValues(entry);
-        WriteEntity(writer, entry);
+        WriteEntity(writer, entry, serializerFactory);
 
         return new MongoUpdate(entry, new ReplaceOneModel<BsonDocument>(whereFilter, document), removed);
     }
@@ -166,7 +174,8 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
     /// concurrency tokens. For a replacement the key comes from the entity added, but the tokens from
     /// <paramref name="tokenEntry"/>, the entity removed, which is the one the stored document was loaded as.
     /// </summary>
-    private static FilterDefinition<BsonDocument> CreateWhereFilter(IUpdateEntry entry, IUpdateEntry? tokenEntry = null)
+    private static FilterDefinition<BsonDocument> CreateWhereFilter(
+        IUpdateEntry entry, BsonSerializerFactory serializerFactory, IUpdateEntry? tokenEntry = null)
     {
         _ = entry.EntityType.FindPrimaryKey() ??
             throw new InvalidOperationException($"Cannot find the primary key for the entity: {entry.EntityType.Name}");
@@ -175,8 +184,8 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         using var writer = new BsonDocumentWriter(document);
 
         writer.WriteStartDocument();
-        WriteKeyProperties(writer, entry);
-        WriteConcurrencyTokens(writer, tokenEntry ?? entry);
+        WriteKeyProperties(writer, entry, serializerFactory);
+        WriteConcurrencyTokens(writer, tokenEntry ?? entry, serializerFactory);
         writer.WriteEndDocument();
 
         return writer.Document.Elements
@@ -187,16 +196,17 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
                     : Builders<BsonDocument>.Filter.And(current, nextFilter))!;
     }
 
-    private static void WriteConcurrencyTokens(IBsonWriter writer, IUpdateEntry entry)
+    private static void WriteConcurrencyTokens(IBsonWriter writer, IUpdateEntry entry, BsonSerializerFactory serializerFactory)
     {
         var concurrencyTokens = entry.EntityType.GetProperties().Where(p => p.IsConcurrencyToken).ToArray();
         foreach (var property in concurrencyTokens)
         {
-            WriteProperty(writer, entry.GetOriginalValue(property), property);
+            WriteProperty(writer, entry.GetOriginalValue(property), property, serializerFactory);
         }
     }
 
-    private static void WriteEntity(IBsonWriter writer, IUpdateEntry entry, Func<IProperty, bool>? propertyFilter = null)
+    private static void WriteEntity(
+        IBsonWriter writer, IUpdateEntry entry, BsonSerializerFactory serializerFactory, Func<IProperty, bool>? propertyFilter = null)
     {
         if (propertyFilter == null && entry.EntityState == EntityState.Modified)
         {
@@ -204,9 +214,9 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         }
 
         writer.WriteStartDocument();
-        WriteKeyProperties(writer, entry);
-        WriteNonKeyProperties(writer, entry, propertyFilter);
-        WriteOwnedEntities(writer, entry);
+        WriteKeyProperties(writer, entry, serializerFactory);
+        WriteNonKeyProperties(writer, entry, serializerFactory, propertyFilter);
+        WriteOwnedEntities(writer, entry, serializerFactory);
         writer.WriteEndDocument();
     }
 
@@ -229,7 +239,7 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         }
     }
 
-    private static void WriteKeyProperties(IBsonWriter writer, IUpdateEntry entry)
+    private static void WriteKeyProperties(IBsonWriter writer, IUpdateEntry entry, BsonSerializerFactory serializerFactory)
     {
         var keyProperties = entry.EntityType.FindPrimaryKey()?
             .Properties
@@ -246,7 +256,7 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
 
         foreach (var property in keyProperties)
         {
-            WriteProperty(writer, entry.GetCurrentValue(property), property);
+            WriteProperty(writer, entry.GetCurrentValue(property), property, serializerFactory);
         }
 
         if (compositeKey)
@@ -255,7 +265,8 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         }
     }
 
-    internal static void WriteNonKeyProperties(IBsonWriter writer, IUpdateEntry entry, Func<IProperty, bool>? propertyFilter = null)
+    internal static void WriteNonKeyProperties(
+        IBsonWriter writer, IUpdateEntry entry, BsonSerializerFactory serializerFactory, Func<IProperty, bool>? propertyFilter = null)
     {
         var properties = entry.EntityType.GetProperties()
             .Where(p => !p.IsPrimaryKey() && p.GetElementName() != "")
@@ -264,20 +275,21 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
 
         foreach (var property in properties)
         {
-            WriteProperty(writer, entry.GetCurrentValue(property), property);
+            WriteProperty(writer, entry.GetCurrentValue(property), property, serializerFactory);
         }
     }
 
 
-    private static void WriteProperty(IBsonWriter writer, object? value, IProperty property)
+    private static void WriteProperty(
+        IBsonWriter writer, object? value, IProperty property, BsonSerializerFactory serializerFactory)
     {
-        var serializationInfo = BsonSerializerFactory.GetPropertySerializationInfo(property);
+        var serializationInfo = serializerFactory.GetPropertySerializationInfo(property);
         writer.WriteName(serializationInfo.ElementPath?.Last() ?? serializationInfo.ElementName);
         var root = BsonSerializationContext.CreateRoot(writer);
         serializationInfo.Serializer.Serialize(root, value);
     }
 
-    private static void WriteOwnedEntities(IBsonWriter writer, IUpdateEntry entry)
+    private static void WriteOwnedEntities(IBsonWriter writer, IUpdateEntry entry, BsonSerializerFactory serializerFactory)
     {
         foreach (var navigation in entry.EntityType.GetNavigations())
         {
@@ -318,7 +330,7 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
                             embeddedEntry.SetStoreGeneratedValue(ordinalKeyProperty, ordinal, setModified: false);
                         }
 
-                        WriteEntity(writer, embeddedEntry, _ => true);
+                        WriteEntity(writer, embeddedEntry, serializerFactory, _ => true);
                         ordinal++;
                     }
 
@@ -329,7 +341,7 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
                     var embeddedEntry =
                         ((InternalEntityEntry)entry).StateManager.TryGetEntry(embeddedValue,
                             navigation.ForeignKey.DeclaringEntityType)!;
-                    WriteEntity(writer, embeddedEntry, _ => true);
+                    WriteEntity(writer, embeddedEntry, serializerFactory, _ => true);
                 }
             }
         }
