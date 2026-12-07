@@ -6,6 +6,8 @@ In order to evolve the provider as we introduce new features, we will be using t
 
 ## Breaking changes in 8.5.0 / 9.2.0 / 10.1.0
 
+The default `MongoQueryProvider` is `DriverLinq`. Default behavior matches earlier releases **except** where an entry below says it applies in every query provider or that `DriverLinq` also changes; those entries apply by default. Entries that describe only the native query translator apply only when you select `MongoQueryProvider.Native` or `NativeOnly`, and their "opt out via `DriverLinq`" mitigations are then already in effect. These entries have not each been re-measured against the latest release at the new default.
+
 ### Models that use complex types now fail validation
 
 #### Old behavior

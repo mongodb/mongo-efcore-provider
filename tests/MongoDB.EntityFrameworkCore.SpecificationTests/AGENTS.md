@@ -37,6 +37,11 @@ area. Connection and encryption env vars: see root `AGENTS.md`.
   collection catalog changes` (code 246); don't run the projects concurrently against such a server. Heavy fixtures
   use `[CollectionDefinition]` + `[XUnitCollection]`; encryption and compatibility tests get their own collections.
 - The container server is cached per test process (random port). `ATLAS_URI="Disabled"` skips Atlas tests.
+- With `MONGODB_EF_QUERY_PROVIDER` unset the suites run under `DriverLinq`, the product default; the spec MQL baselines
+  are therefore driver-shaped. A test the driver's LINQ provider cannot run asserts that failure under
+  `MongoSpecTestHelpers.IsDriverLinq` and keeps its native expectation for the native modes. Running a spec suite under
+  `Native` or `NativeOnly` needs `MONGODB_EF_SKIP_MQL_ASSERTIONS=1` (the differential runner sets it), because the
+  baselines no longer match the native pipelines.
 - `MONGODB_EF_QUERY_PROVIDER=Native|NativeOnly|DriverLinq` (case-insensitive) sets the query provider for every spec and
   functional context (`TestQueryProvider`, the single resolver); `NativeOnly` makes any fallback throw.
   `MONGODB_EF_NATIVE_ONLY=1` is an alias for `NativeOnly`. An unrecognised value, or the alias combined with a

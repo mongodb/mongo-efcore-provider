@@ -403,6 +403,25 @@ fallback doesn't produce once 2+ lookups are registered, regardless of join kind
 every declined multi-lookup shape when the result is entity-shaped (reached via `Translate`, not
 `TranslateProjected`), not only the left-outer ones.
 
+## Spec tests the driver's LINQ provider cannot run (default query provider)
+
+`DriverLinq` is the default query provider, so the suites run under it. A spec test whose query the driver's LINQ provider cannot
+translate or materialize asserts that failure under `MongoSpecTestHelpers.IsDriverLinq`, through
+`MongoSpecTestHelpers.AssertDriverLinqFailsAsync`, and keeps its native expectation for `Native`/`NativeOnly`. The helper accepts any
+translation or runtime failure and rejects a test-assertion exception, so a query that runs and returns the wrong rows still fails.
+
+Measured over the spec sources (distinct methods whose `IsDriverLinq` block carries a `// Fails:` comment, `#if` arms counted once):
+140. Of these, 94 reuse the `// Fails:` text (and ticket) the same method carried on `main`, and 46 carry no ticket: 45 are in the
+`MathTranslationsMongoTest` (32) and `StringTranslationsMongoTest` (13) classes, which are new and have no `main` baseline, and one
+more has none.
+
+Differences from `main` that are not driver gaps, each noted in its test:
+- `Perform_identity_resolution_reuses_same_instances_across_joins`: `main` silently dropped the join's inner filter; the join is
+  now refused (BREAKING-CHANGES.md, "A filtered join inner side is now honored").
+- `Max_on_empty_sequence_throws`: a `FormatException` where `main` threw `InvalidOperationException`; accepted as a break.
+- `OwnedEntity_entity_and_collection_count_in_same_projection` (FunctionalTests): throws under `DriverLinq` where `main` returned the
+  right answer. Unticketed and open.
+
 ## Audit findings — tagging hygiene
 
 The following inconsistencies were observed while building this inventory and have since been resolved.

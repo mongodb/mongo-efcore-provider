@@ -102,9 +102,10 @@ surface, even though users are warned not to implement these); default-value cha
   mapping, a guard rejecting something the provider doesn't support). Only the exception type of a *supported*
   operation is contract.
 - **Which internal path a supported LINQ query takes** (native MQL translator vs. driver-LINQ) and **the exact
-  MQL emitted**. In particular, the native translator being the **default** is not a break: results are
-  unchanged, unsupported shapes fall back automatically, and `UseQueryProvider(MongoQueryProvider.DriverLinq)` restores
-  the previous path.
+  MQL emitted**. The **default** is the driver-LINQ path (`MongoQueryProvider.DriverLinq`), which is what released
+  versions run, so it is not a break; the native translator is opt-in (`UseQueryProvider(MongoQueryProvider.Native)`).
+  Making the native translator the default would be a **major** change to a significant default and needs its own
+  assessment against the latest release.
 
 ## Async conventions
 

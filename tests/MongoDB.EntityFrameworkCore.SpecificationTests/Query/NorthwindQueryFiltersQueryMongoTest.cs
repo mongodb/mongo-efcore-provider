@@ -43,7 +43,7 @@ public class NorthwindQueryFiltersQueryMongoTest
 
         AssertMql(
             """
-Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } } } }, { "$count" : "v" }
+Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } } } }, { "$count" : "_v" }
 """);
     }
 
@@ -63,7 +63,7 @@ Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : 
 
         AssertMql(
             """
-Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } }, "_id" : { "$eq" : "ALFKI" } } }, { "$limit" : 1 }
+Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } } } }, { "$match" : { "_id" : "ALFKI" } }, { "$limit" : 1 }
 """);
     }
 
@@ -97,7 +97,7 @@ Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : 
 
         AssertMql(
             """
-Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^F", "options" : "s" } } } }, { "$project" : { "_id" : "$_id" } }
+Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^F", "options" : "s" } } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -107,7 +107,7 @@ Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : 
 
         AssertMql(
             """
-Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } } } }, { "$project" : { "_id" : "$_id" } }
+Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -172,16 +172,25 @@ Orders.
 
         AssertMql(
             """
-Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } }, "_id" : { "$eq" : "BERGS" } } }
+Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } } } }, { "$match" : { "_id" : "BERGS" } }
 """,
             //
             """
-Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } }, "_id" : { "$eq" : "BLAUS" } } }
+Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } } } }, { "$match" : { "_id" : "BLAUS" } }
 """);
     }
 
     public override async Task Entity_Equality(bool async)
     {
+#if EF10 || EF8 || EF9 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: Entity equality issue EF-202; on EF10 the query filter on the $lookup target
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Entity_Equality(async));
+            return;
+        }
+#endif
+
         // On EF10 the query filter on the $lookup target makes the join inner a filtered scan, which the native
         // pipeline carries in the $lookup sub-pipeline; the base test checks the rows.
         await base.Entity_Equality(async);

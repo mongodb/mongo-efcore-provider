@@ -24,7 +24,7 @@ namespace MongoDB.EntityFrameworkCore.FunctionalTests.Utilities;
 /// assembly, so it keeps a copy of this file (keep the two in sync).
 /// <list type="bullet">
 /// <item><c>MONGODB_EF_QUERY_PROVIDER=NativeOnly|DriverLinq|Native</c> (case-insensitive) selects the mode. Any other
-/// non-empty value, including a numeric string, throws rather than silently running as <c>Native</c>.</item>
+/// non-empty value, including a numeric string, throws rather than silently running as <c>DriverLinq</c>.</item>
 /// <item><c>MONGODB_EF_NATIVE_ONLY=1</c> is an alias for <c>NativeOnly</c>. Combining it with a
 /// <c>MONGODB_EF_QUERY_PROVIDER</c> other than <c>NativeOnly</c> throws, so an exported alias can never silently
 /// override the mode the differential runner asked for.</item>
@@ -53,7 +53,8 @@ public static class TestQueryProvider
 
     /// <summary>
     /// Sets <c>MongoOptionsExtension.DefaultQueryProvider</c> to <see cref="Current"/> and, once per process, warns on
-    /// stderr when <c>MONGODB_EF_DIFFERENTIAL=1</c> is set.     /// and the specification assemblies; both set the same value from this resolver, so the order does not matter.
+    /// stderr when <c>MONGODB_EF_DIFFERENTIAL=1</c> is set. Called from the module initializer of both the functional
+    /// and the specification assemblies; both set the same value from this resolver, so the order does not matter.
     /// </summary>
     public static void ApplyProcessDefault()
     {
@@ -98,7 +99,7 @@ public static class TestQueryProvider
             {
                 throw new InvalidOperationException(
                     $"{QueryProviderVariable}='{queryProvider}' is not recognised; expected one of "
-                    + $"{string.Join(", ", Enum.GetNames<MongoQueryProvider>())} (or unset it for Native).");
+                    + $"{string.Join(", ", Enum.GetNames<MongoQueryProvider>())} (or unset it for DriverLinq).");
             }
 
             requested = parsed;
@@ -116,7 +117,7 @@ public static class TestQueryProvider
             return MongoQueryProvider.NativeOnly;
         }
 
-        return requested ?? MongoQueryProvider.Native;
+        return requested ?? MongoQueryProvider.DriverLinq;
     }
 
     public static void AssertRefusal<TDefault>(Action query) where TDefault : Exception

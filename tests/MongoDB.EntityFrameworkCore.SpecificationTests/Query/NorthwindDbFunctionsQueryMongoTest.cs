@@ -40,6 +40,15 @@ public class NorthwindDbFunctionsQueryMongoTest
 
     public override async Task Like_literal(bool async)
     {
+#if EF10 || EF8 || EF9 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: translation of Like issue EF-222
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Like_literal(async));
+            return;
+        }
+#endif
+
         await base.Like_literal(async);
 
         AssertMql(
@@ -88,6 +97,15 @@ Customers.
 
     public override async Task Like_all_literals(bool async)
     {
+#if EF10 || EF8 || EF9 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: translation of Like issue EF-222
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Like_all_literals(async));
+            return;
+        }
+#endif
+
         await base.Like_all_literals(async);
 
         AssertMql(

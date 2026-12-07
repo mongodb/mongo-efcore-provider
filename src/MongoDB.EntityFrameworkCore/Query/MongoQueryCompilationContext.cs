@@ -25,12 +25,12 @@ public class MongoQueryCompilationContext(QueryCompilationContextDependencies de
     : QueryCompilationContext(dependencies, async)
 {
     /// <summary>
-    /// Creates a <see cref="MongoQueryCompilationContext"/> using the default <see cref="MongoQueryProvider.Native"/> query provider.
+    /// Creates a <see cref="MongoQueryCompilationContext"/> using the default <see cref="MongoQueryProvider.DriverLinq"/> query provider.
     /// </summary>
     /// <param name="dependencies">The <see cref="QueryCompilationContextDependencies"/> this context depends upon.</param>
     /// <param name="async">Whether the query is asynchronous.</param>
     public MongoQueryCompilationContext(QueryCompilationContextDependencies dependencies, bool async)
-        : this(dependencies, async, MongoQueryProvider.Native)
+        : this(dependencies, async, MongoQueryProvider.DriverLinq)
     {
     }
 

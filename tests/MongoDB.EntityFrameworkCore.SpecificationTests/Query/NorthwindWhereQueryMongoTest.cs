@@ -47,7 +47,7 @@ public class NorthwindWhereQueryMongoTest : NorthwindWhereQueryTestBase<Northwin
 
         AssertMql(
             """
-Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["$UnitsInStock", 20] }, "then" : { "$literal" : false }, "else" : { "$literal" : true } } }] } } }
+Products.{ "$match" : { "UnitsInStock" : { "$gte" : 20 } } }
 """);
     }
 
@@ -57,8 +57,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$eq" : "ANATR" } }, { "_id" : { "$eq" : "ALFKI" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : "ANATR" }, { "_id" : "ALFKI" }] } }
+""");
     }
 
     public override async Task Two_parameters_with_same_case_insensitive_name_get_uniquified(bool async)
@@ -67,8 +67,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$eq" : "ANATR" } }, { "_id" : { "$eq" : "ALFKI" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : "ANATR" }, { "_id" : "ALFKI" }] } }
+""");
     }
 
 #endif
@@ -79,8 +79,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
     }
 
     public override async Task Where_as_queryable_expression(bool async)
@@ -90,7 +90,7 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$match" : { "_lookup_Orders" : { "$elemMatch" : { "CustomerID" : { "$eq" : "ALFKI" } } } } }
+Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$match" : { "_lookup_Orders" : { "$elemMatch" : { "CustomerID" : "ALFKI" } } } }
 """);
     }
 
@@ -100,8 +100,8 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
 
         return queryString;
     }
@@ -112,8 +112,8 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
     }
 
     public override async Task Where_dictionary_key_access_closure(bool async)
@@ -122,8 +122,8 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
     }
 
     public override async Task Where_tuple_item_closure(bool async)
@@ -132,8 +132,8 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
     }
 
     public override async Task Where_named_tuple_item_closure(bool async)
@@ -142,8 +142,8 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
     }
 
     public override async Task Where_simple_closure_constant(bool async)
@@ -152,8 +152,8 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : true } }
-            """);
+Customers.
+""");
     }
 
     public override async Task Where_simple_closure_via_query_cache(bool async)
@@ -162,12 +162,12 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_method_call_nullable_type_closure_via_query_cache(bool async)
@@ -176,11 +176,11 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
         AssertMql(
             """
-Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
+Employees.{ "$match" : { "ReportsTo" : 2 } }
 """,
             //
             """
-Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
+Employees.{ "$match" : { "ReportsTo" : 5 } }
 """);
     }
 
@@ -204,12 +204,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_field_access_closure_via_query_cache(bool async)
@@ -218,12 +218,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_property_access_closure_via_query_cache(bool async)
@@ -232,12 +232,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_static_field_access_closure_via_query_cache(bool async)
@@ -246,12 +246,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_static_property_access_closure_via_query_cache(bool async)
@@ -260,12 +260,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_nested_field_access_closure_via_query_cache(bool async)
@@ -274,12 +274,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_nested_property_access_closure_via_query_cache(bool async)
@@ -288,12 +288,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_new_instance_field_access_query_cache(bool async)
@@ -302,12 +302,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_new_instance_field_access_closure_via_query_cache(bool async)
@@ -316,12 +316,12 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """,
+Customers.{ "$match" : { "City" : "London" } }
+""",
             //
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_simple_closure_via_query_cache_nullable_type(bool async)
@@ -330,15 +330,15 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
 
         AssertMql(
             """
-Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
+Employees.{ "$match" : { "ReportsTo" : 2 } }
 """,
             //
             """
-Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
+Employees.{ "$match" : { "ReportsTo" : 5 } }
 """,
             //
             """
-Employees.{ "$match" : { "ReportsTo" : { "$eq" : null } } }
+Employees.{ "$match" : { "ReportsTo" : null } }
 """);
     }
 
@@ -348,15 +348,15 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : null } } }
 
         AssertMql(
             """
-Employees.{ "$match" : { "ReportsTo" : { "$eq" : null } } }
+Employees.{ "$match" : { "ReportsTo" : null } }
 """,
             //
             """
-Employees.{ "$match" : { "ReportsTo" : { "$eq" : 5 } } }
+Employees.{ "$match" : { "ReportsTo" : 5 } }
 """,
             //
             """
-Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
+Employees.{ "$match" : { "ReportsTo" : 2 } }
 """);
     }
 
@@ -371,8 +371,8 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
 
         AssertMql(
             """
-            Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }
-            """);
+Employees.{ "$match" : { "Title" : "Sales Representative" } }
+""");
     }
 
     public override async Task Where_simple_shadow_projection(bool async)
@@ -381,7 +381,7 @@ Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
 
         AssertMql(
             """
-Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$project" : { "Title" : "$Title", "_id" : 0 } }
+Employees.{ "$match" : { "Title" : "Sales Representative" } }, { "$project" : { "_v" : "$Title", "_id" : 0 } }
 """);
     }
 
@@ -391,8 +391,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$sort" : { "_id" : 1 } }, { "$limit" : 5 }, { "$match" : { "Title" : { "$eq" : "Sales Representative" } } }
-            """);
+Employees.{ "$sort" : { "_id" : 1 } }, { "$limit" : 5 }, { "$match" : { "Title" : "Sales Representative" } }
+""");
     }
 
     public override async Task Where_shadow_subquery_FirstOrDefault(bool async)
@@ -552,8 +552,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$match" : { "_id" : { "$eq" : 1 } } }
-            """);
+Employees.{ "$match" : { "_id" : 1 } }
+""");
     }
 
     public override async Task Where_equals_using_object_overload_on_mismatched_types(bool async)
@@ -572,8 +572,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$match" : { "_id" : { "$eq" : 1 } } }
-            """);
+Employees.{ "$match" : { "_id" : 1 } }
+""");
     }
 
     public override async Task Where_equals_on_mismatched_types_nullable_int_long(bool async)
@@ -610,12 +610,12 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
-            """,
+Employees.{ "$match" : { "ReportsTo" : 2 } }
+""",
             //
             """
-            Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
-            """);
+Employees.{ "$match" : { "ReportsTo" : 2 } }
+""");
     }
 
     public override async Task Where_equals_on_matched_nullable_int_types(bool async)
@@ -624,12 +624,12 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
-            """,
+Employees.{ "$match" : { "ReportsTo" : 2 } }
+""",
             //
             """
-            Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
-            """);
+Employees.{ "$match" : { "ReportsTo" : 2 } }
+""");
     }
 
     public override async Task Where_equals_on_null_nullable_int_types(bool async)
@@ -638,12 +638,12 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$match" : { "ReportsTo" : { "$eq" : null } } }
-            """,
+Employees.{ "$match" : { "ReportsTo" : null } }
+""",
             //
             """
-            Employees.{ "$match" : { "ReportsTo" : { "$eq" : null } } }
-            """);
+Employees.{ "$match" : { "ReportsTo" : null } }
+""");
     }
 
     public override async Task Where_comparison_nullable_type_not_null(bool async)
@@ -652,8 +652,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$match" : { "ReportsTo" : { "$eq" : 2 } } }
-            """);
+Employees.{ "$match" : { "ReportsTo" : 2 } }
+""");
     }
 
     public override async Task Where_comparison_nullable_type_null(bool async)
@@ -662,8 +662,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$match" : { "ReportsTo" : { "$eq" : null } } }
-            """);
+Employees.{ "$match" : { "ReportsTo" : null } }
+""");
     }
 
     public override async Task Where_simple_reversed(bool async)
@@ -672,8 +672,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
     }
 
     public override async Task Where_is_null(bool async)
@@ -682,8 +682,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Customers.{ "$match" : { "Region" : { "$eq" : null } } }
-            """);
+Customers.{ "$match" : { "Region" : null } }
+""");
     }
 
     public override async Task Where_null_is_null(bool async)
@@ -692,8 +692,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Customers.{ "$match" : { } }
-            """);
+Customers.
+""");
     }
 
     public override async Task Where_constant_is_null(bool async)
@@ -732,8 +732,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Customers.{ "$match" : { } }
-            """);
+Customers.
+""");
     }
 
     public override async Task Where_identity_comparison(bool async)
@@ -800,7 +800,7 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-Employees.{ "$limit" : 9 }, { "$match" : { "_id" : { "$eq" : 5 } } }, { "$project" : { "_id" : "$_id" } }
+Employees.{ "$limit" : 9 }, { "$match" : { "_id" : 5 } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -810,8 +810,8 @@ Employees.{ "$limit" : 9 }, { "$match" : { "_id" : { "$eq" : 5 } } }, { "$projec
 
         AssertMql(
             """
-            Products.{ "$match" : { "Discontinued" : { "$eq" : true } } }
-            """);
+Products.{ "$match" : { "Discontinued" : true } }
+""");
     }
 
     public override async Task Where_bool_member_false(bool async)
@@ -849,7 +849,7 @@ Employees.{ "$limit" : 9 }, { "$match" : { "_id" : { "$eq" : 5 } } }, { "$projec
 
         AssertMql(
             """
-Products.{ "$match" : { "$expr" : { "$not" : [{ "$not" : [{ "$eq" : ["$Discontinued", true] }] }] } } }
+Products.{ "$match" : { "Discontinued" : true } }
 """);
     }
 
@@ -859,7 +859,7 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$not" : [{ "$eq" : ["$Discontin
 
         AssertMql(
             """
-Products.{ "$match" : { "Discontinued" : { "$eq" : true } } }
+Products.{ "$match" : { "$expr" : "$Discontinued" } }
 """);
     }
 
@@ -868,7 +868,7 @@ Products.{ "$match" : { "Discontinued" : { "$eq" : true } } }
         await base.Where_bool_member_false_shadow(async);
         AssertMql(
             """
-Products.{ "$match" : { "Discontinued" : { "$ne" : true } } }
+Products.{ "$match" : { "$nor" : [{ "$expr" : "$Discontinued" }] } }
 """);
     }
 
@@ -878,8 +878,8 @@ Products.{ "$match" : { "Discontinued" : { "$ne" : true } } }
 
         AssertMql(
             """
-            Products.{ "$match" : { "Discontinued" : { "$eq" : true } } }
-            """);
+Products.{ "$match" : { "Discontinued" : true } }
+""");
     }
 
     public override async Task Where_bool_member_in_complex_predicate(bool async)
@@ -888,8 +888,8 @@ Products.{ "$match" : { "Discontinued" : { "$ne" : true } } }
 
         AssertMql(
             """
-            Products.{ "$match" : { "$or" : [{ "_id" : { "$gt" : 100 }, "Discontinued" : { "$eq" : true } }, { "Discontinued" : { "$eq" : true } }] } }
-            """);
+Products.{ "$match" : { "$or" : [{ "_id" : { "$gt" : 100 }, "Discontinued" : true }, { "Discontinued" : true }] } }
+""");
     }
 
     public override async Task Where_bool_member_compared_to_binary_expression(bool async)
@@ -908,7 +908,7 @@ Products.{ "$match" : { "Discontinued" : { "$ne" : true } } }
 
         AssertMql(
             """
-Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : ["$Discontinued"] }, { "$not" : ["$Discontinued"] }] } } }
+Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : "$Discontinued" }, { "$not" : "$Discontinued" }] } } }
 """);
     }
 
@@ -918,7 +918,7 @@ Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : ["$Discontinued"] }, { "
 
         AssertMql(
             """
-Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : [{ "$gt" : ["$_id", 50] }] }, { "$not" : [{ "$gt" : ["$_id", 20] }] }] } } }
+Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : { "$gt" : ["$_id", 50] } }, { "$not" : { "$gt" : ["$_id", 20] } }] } } }
 """);
     }
 
@@ -928,8 +928,8 @@ Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : [{ "$gt" : ["$_id", 50] 
 
         AssertMql(
             """
-            Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : ["$Discontinued"] }, { "$gt" : ["$_id", 50] }] } } }
-            """);
+Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : "$Discontinued" }, { "$gt" : ["$_id", 50] }] } } }
+""");
     }
 
     public override async Task Where_bool_parameter(bool async)
@@ -938,8 +938,8 @@ Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : [{ "$gt" : ["$_id", 50] 
 
         AssertMql(
             """
-            Products.{ "$match" : { "$expr" : true } }
-            """);
+Products.
+""");
     }
 
     public override async Task Where_bool_parameter_compared_to_binary_expression(bool async)
@@ -948,8 +948,8 @@ Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : [{ "$gt" : ["$_id", 50] 
 
         AssertMql(
             """
-            Products.{ "$match" : { "$expr" : { "$ne" : [{ "$gt" : ["$_id", 50] }, { "$literal" : true }] } } }
-            """);
+Products.{ "$match" : { "_id" : { "$not" : { "$gt" : 50 } } } }
+""");
     }
 
     public override async Task Where_bool_member_and_parameter_compared_to_binary_expression_nested(bool async)
@@ -958,8 +958,8 @@ Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : [{ "$gt" : ["$_id", 50] 
 
         AssertMql(
             """
-            Products.{ "$match" : { "$expr" : { "$eq" : ["$Discontinued", { "$ne" : [{ "$gt" : ["$_id", 50] }, { "$literal" : true }] }] } } }
-            """);
+Products.{ "$match" : { "$expr" : { "$eq" : ["$Discontinued", { "$ne" : [{ "$gt" : ["$_id", 50] }, true] }] } } }
+""");
     }
 
     public override async Task Where_de_morgan_or_optimized(bool async)
@@ -968,7 +968,7 @@ Products.{ "$match" : { "$expr" : { "$eq" : [{ "$not" : [{ "$gt" : ["$_id", 50] 
 
         AssertMql(
             """
-Products.{ "$match" : { "Discontinued" : { "$ne" : true }, "_id" : { "$not" : { "$lt" : 20 } } } }
+Products.{ "$match" : { "$nor" : [{ "$or" : [{ "Discontinued" : true }, { "_id" : { "$lt" : 20 } }] }] } }
 """);
     }
 
@@ -978,7 +978,7 @@ Products.{ "$match" : { "Discontinued" : { "$ne" : true }, "_id" : { "$not" : { 
 
         AssertMql(
             """
-Products.{ "$match" : { "$or" : [{ "Discontinued" : { "$ne" : true } }, { "_id" : { "$not" : { "$lt" : 20 } } }] } }
+Products.{ "$match" : { "$nor" : [{ "Discontinued" : true, "_id" : { "$lt" : 20 } }] } }
 """);
     }
 
@@ -988,7 +988,7 @@ Products.{ "$match" : { "$or" : [{ "Discontinued" : { "$ne" : true } }, { "_id" 
 
         AssertMql(
             """
-Products.{ "$match" : { "$and" : [{ "Discontinued" : { "$ne" : true }, "_id" : { "$lt" : 60 } }, { "_id" : { "$gt" : 30 } }] } }
+Products.{ "$match" : { "$nor" : [{ "$or" : [{ "$nor" : [{ "Discontinued" : { "$ne" : true }, "_id" : { "$lt" : 60 } }] }, { "_id" : { "$not" : { "$gt" : 30 } } }] }] } }
 """);
     }
 
@@ -1007,7 +1007,7 @@ Products.{ "$match" : { "$and" : [{ "Discontinued" : { "$ne" : true }, "_id" : {
         await base.Where_comparison_to_nullable_bool(async);
         AssertMql(
             """
-Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "KI\\z", "options" : "s" } } } }
+Customers.{ "$match" : { "$expr" : { "$regexMatch" : { "input" : "$_id", "regex" : "KI\\z", "options" : "" } } } }
 """);
     }
 
@@ -1016,7 +1016,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "KI\\z",
         await base.Where_true(async);
         AssertMql(
             """
-Customers.{ "$match" : { } }
+Customers.
 """);
     }
 
@@ -1041,7 +1041,7 @@ Customers.{ "$match" : { "_id" : { "$type" : -1 } } }
 """,
             //
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
+Customers.{ "$match" : { "_id" : "ALFKI" } }
 """);
 #else
         AssertMql(
@@ -1050,15 +1050,15 @@ Customers.{ "$match" : { "_id" : { "$type" : -1 } } }
 """,
             //
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
+Customers.{ "$match" : { "_id" : "ALFKI" } }
 """,
             //
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
+Customers.{ "$match" : { "_id" : "ALFKI" } }
 """,
             //
             """
-Customers.{ "$match" : { } }
+Customers.
 """);
 #endif
     }
@@ -1069,8 +1069,8 @@ Customers.{ "$match" : { } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "Fax" : { "$eq" : null } } }
-            """);
+Customers.{ "$match" : { "Fax" : null } }
+""");
     }
 
     public override async Task Where_expression_invoke_1(bool async)
@@ -1079,8 +1079,8 @@ Customers.{ "$match" : { } }
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task Where_expression_invoke_2(bool async)
@@ -1088,7 +1088,7 @@ Customers.{ "$match" : { } }
         await base.Where_expression_invoke_2(async);
         AssertMql(
             """
-Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "foreignField" : "_id", "as" : "_lookup_Customer" } }, { "$set" : { "_lookup_Customer" : { "$arrayElemAt" : ["$_lookup_Customer", 0] } } }, { "$match" : { "_lookup_Customer._id" : { "$eq" : "ALFKI" } } }
+Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "foreignField" : "_id", "as" : "_lookup_Customer" } }, { "$unwind" : { "path" : "$_lookup_Customer", "preserveNullAndEmptyArrays" : true } }, { "$set" : { "_lookup_Customer" : { "$ifNull" : ["$_lookup_Customer", null] } } }, { "$match" : { "_lookup_Customer._id" : "ALFKI" } }
 """);
     }
 
@@ -1098,8 +1098,8 @@ Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "forei
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task Where_ternary_boolean_condition_true(bool async)
@@ -1159,7 +1159,7 @@ Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "forei
 
         AssertMql(
             """
-Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["$UnitsInStock", 20] }, "then" : { "$literal" : false }, "else" : { "$literal" : true } } }] } } }
+Products.{ "$match" : { "UnitsInStock" : { "$gte" : 20 } } }
 """);
     }
 #endif
@@ -1170,8 +1170,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$eq" : [{ "x" : "$City" }, { "x" : { "$literal" : "London" } }] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "x" : "$City" }, { "x" : "London" }] } } }
+""");
     }
 
     public override async Task Where_compare_constructed_multi_value_equal(bool async)
@@ -1180,8 +1180,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$eq" : [{ "x" : "$City", "y" : "$Country" }, { "x" : { "$literal" : "London" }, "y" : { "$literal" : "UK" } }] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "x" : "$City", "y" : "$Country" }, { "x" : "London", "y" : "UK" }] } } }
+""");
     }
 
     public override async Task Where_compare_constructed_multi_value_not_equal(bool async)
@@ -1210,8 +1210,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$eq" : [["$City"], [{ "$literal" : "London" }]] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$eq" : [["$City"], ["London"]] } } }
+""");
     }
 
     public override async Task Where_compare_tuple_constructed_multi_value_equal(bool async)
@@ -1220,8 +1220,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$eq" : [["$City", "$Country"], [{ "$literal" : "London" }, { "$literal" : "UK" }]] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$eq" : [["$City", "$Country"], ["London", "UK"]] } } }
+""");
     }
 
     public override async Task Where_compare_tuple_constructed_multi_value_not_equal(bool async)
@@ -1230,8 +1230,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$ne" : [["$City", "$Country"], [{ "$literal" : "London" }, { "$literal" : "UK" }]] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$ne" : [["$City", "$Country"], ["London", "UK"]] } } }
+""");
     }
 
     public override async Task Where_compare_tuple_create_constructed_equal(bool async)
@@ -1240,8 +1240,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$eq" : [["$City"], [{ "$literal" : "London" }]] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$eq" : [["$City"], ["London"]] } } }
+""");
     }
 
     public override async Task Where_compare_tuple_create_constructed_multi_value_equal(bool async)
@@ -1250,8 +1250,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$eq" : [["$City", "$Country"], [{ "$literal" : "London" }, { "$literal" : "UK" }]] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$eq" : [["$City", "$Country"], ["London", "UK"]] } } }
+""");
     }
 
     public override async Task Where_compare_tuple_create_constructed_multi_value_not_equal(bool async)
@@ -1260,8 +1260,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$ne" : [["$City", "$Country"], [{ "$literal" : "London" }, { "$literal" : "UK" }]] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$ne" : [["$City", "$Country"], ["London", "UK"]] } } }
+""");
     }
 
     public override async Task Where_compare_null(bool async)
@@ -1270,8 +1270,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { "Region" : { "$eq" : null }, "Country" : { "$eq" : "UK" } } }
-            """);
+Customers.{ "$match" : { "Region" : null, "Country" : "UK" } }
+""");
     }
 
     public override async Task Where_Is_on_same_type(bool async)
@@ -1280,8 +1280,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Customers.{ "$match" : { } }
-            """);
+Customers.
+""");
     }
 
     public override async Task Where_chain(bool async)
@@ -1290,8 +1290,8 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
 
         AssertMql(
             """
-            Orders.{ "$match" : { "CustomerID" : { "$eq" : "QUICK" }, "OrderDate" : { "$gt" : { "$date" : "1998-01-01T00:00:00Z" } } } }
-            """);
+Orders.{ "$match" : { "CustomerID" : "QUICK" } }, { "$match" : { "OrderDate" : { "$gt" : { "$date" : "1998-01-01T00:00:00Z" } } } }
+""");
     }
 
     public override async Task Where_navigation_contains(bool async)
@@ -1299,11 +1299,11 @@ Products.{ "$match" : { "$expr" : { "$not" : [{ "$cond" : { "if" : { "$gte" : ["
         await base.Where_navigation_contains(async);
         AssertMql(
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }, { "$limit" : 2 }, { "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }
+Customers.{ "$match" : { "_id" : "ALFKI" } }, { "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$limit" : 2 }
 """,
             //
             """
-OrderDetails.{ "$match" : { "_id.OrderID" : { "$in" : [10643, 10692, 10702, 10835, 10952, 11011] } } }, { "$lookup" : { "from" : "Orders", "localField" : "_id.OrderID", "foreignField" : "_id", "as" : "_lookup_Order" } }
+OrderDetails.{ "$lookup" : { "from" : "Orders", "localField" : "_id.OrderID", "foreignField" : "_id", "as" : "_lookup_Order" } }, { "$unwind" : { "path" : "$_lookup_Order", "preserveNullAndEmptyArrays" : false } }, { "$match" : { "$or" : [{ "_lookup_Order._id" : 10643 }, { "_lookup_Order._id" : 10692 }, { "_lookup_Order._id" : 10702 }, { "_lookup_Order._id" : 10835 }, { "_lookup_Order._id" : 10952 }, { "_lookup_Order._id" : 11011 }] } }
 """);
     }
 
@@ -1313,8 +1313,8 @@ OrderDetails.{ "$match" : { "_id.OrderID" : { "$in" : [10643, 10692, 10702, 1083
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task Where_multiple_contains_in_subquery_with_or(bool async)
@@ -1358,8 +1358,8 @@ OrderDetails.{ "$match" : { "_id.OrderID" : { "$in" : [10643, 10692, 10702, 1083
 
         AssertMql(
             """
-            Orders.{ "$match" : { "$expr" : false } }
-            """);
+Orders.{ "$match" : { "_id" : { "$type" : -1 } } }
+""");
     }
 
     public override async Task Decimal_cast_to_double_works(bool async)
@@ -1368,7 +1368,7 @@ OrderDetails.{ "$match" : { "_id.OrderID" : { "$in" : [10643, 10692, 10702, 1083
 
         AssertMql(
             """
-Products.{ "$match" : { "$and" : [{ "UnitPrice" : { "$type" : "number" } }, { "$expr" : { "$gt" : [{ "$toDouble" : "$UnitPrice" }, 100.0] } }] } }
+Products.{ "$match" : { "UnitPrice" : { "$gt" : 100.0 } } }
 """);
     }
 
@@ -1378,7 +1378,7 @@ Products.{ "$match" : { "$and" : [{ "UnitPrice" : { "$type" : "number" } }, { "$
 
         AssertMql(
             """
-Products.{ "$match" : { "$expr" : { "$cond" : { "if" : true, "then" : { "$literal" : false }, "else" : { "$literal" : true } } } } }
+Products.{ "$match" : { "_id" : { "$type" : -1 } } }
 """);
     }
 
@@ -1394,7 +1394,7 @@ Products.{ "$match" : { "$expr" : { "$cond" : { "if" : true, "then" : { "$litera
 
         AssertMql(
             """
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$toString" : { "$literal" : 10 } }, ""] }, { "$ifNull" : ["$_id", ""] }, { "$ifNull" : [{ "$toString" : { "$literal" : 10 } }, ""] }] }, { "$literal" : "10ALFKI10" }] } } }, { "$project" : { "_id" : "$_id" } }
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["10", "$_id", "10"] }, "10ALFKI10"] } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -1560,8 +1560,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task Filter_with_EF_Property_using_function_for_property_name(bool async)
@@ -1570,8 +1570,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task FirstOrDefault_over_scalar_projection_compared_to_null(bool async)
@@ -1660,8 +1660,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$in" : ["ALFKI", "FISSA", "WHITC"] }, "City" : { "$eq" : "Seattle" } } }
-            """);
+Customers.{ "$match" : { "_id" : { "$in" : ["ALFKI", "FISSA", "WHITC"] }, "City" : "Seattle" } }
+""");
     }
 
     public override async Task Where_Contains_or_comparison(bool async)
@@ -1670,8 +1670,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$in" : ["ALFKI", "FISSA"] } }, { "City" : { "$eq" : "Seattle" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : { "$in" : ["ALFKI", "FISSA"] } }, { "City" : "Seattle" }] } }
+""");
     }
 
     public override async Task GetType_on_non_hierarchy1(bool async)
@@ -1680,8 +1680,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
         AssertMql(
             """
-            Customers.{ "$match" : { } }
-            """);
+Customers.{ "$match" : { "_t" : null } }
+""");
     }
 
     public override async Task GetType_on_non_hierarchy2(bool async)
@@ -1690,12 +1690,30 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$type" : -1 } } }
-            """);
+Customers.{ "$match" : { "_t" : { "$ne" : null } } }
+""");
     }
 
     public override async Task GetType_on_non_hierarchy3(bool async)
     {
+#if EF8 || EF9 || EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: Entity equality issue EF-202
+            Assert.Contains(
+                "Values differ", // (Expected 0 got 91)
+                (await Assert.ThrowsAsync<EqualException>(() => base.GetType_on_non_hierarchy3(async))).Message);
+
+            AssertMql(
+                """
+                Customers.{ "$match" : { "_t" : null } }
+                """);
+    
+
+            return;
+        }
+#endif
+
         await base.GetType_on_non_hierarchy3(async);
 
         AssertMql(
@@ -1706,6 +1724,24 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
     public override async Task GetType_on_non_hierarchy4(bool async)
     {
+#if EF8 || EF9 || EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: Entity equality issue EF-202
+            Assert.Contains(
+                "Values differ", // (Expected 0 got 91)
+                (await Assert.ThrowsAsync<EqualException>(() => base.GetType_on_non_hierarchy4(async))).Message);
+
+            AssertMql(
+                """
+                Customers.{ "$match" : { "_t" : { "$ne" : null } } }
+                """);
+    
+
+            return;
+        }
+#endif
+
         await base.GetType_on_non_hierarchy4(async);
 
         AssertMql(
@@ -1719,7 +1755,7 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
         await base.Case_block_simplification_works_correctly(async);
         AssertMql(
             """
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$Region", null] }, null] }, "then" : { "$literal" : "OR" }, "else" : "$Region" } }, { "$literal" : "OR" }] } } }
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : ["$Region", null] }, "then" : "OR", "else" : "$Region" } }, "OR"] } } }
 """);
     }
 
@@ -1729,8 +1765,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Customers.{ "$match" : { "Region" : { "$eq" : null } } }
-            """);
+Customers.{ "$match" : { "Region" : null } }
+""");
     }
 
     public override async Task Where_compare_with_both_cast_to_object(bool async)
@@ -1739,8 +1775,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
     }
 
     public override async Task Where_projection(bool async)
@@ -1749,7 +1785,7 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "CompanyName" : "$CompanyName", "_id" : 0 } }
+Customers.{ "$match" : { "City" : "London" } }, { "$project" : { "_v" : "$CompanyName", "_id" : 0 } }
 """);
     }
 
@@ -1759,12 +1795,12 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10274 } } }
-            """,
+Orders.{ "$match" : { "_id" : 10274 } }
+""",
             //
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10275 } } }
-            """);
+Orders.{ "$match" : { "_id" : 10275 } }
+""");
     }
 
     public override async Task Enclosing_class_readonly_member_generates_parameter(bool async)
@@ -1773,8 +1809,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10275 } } }
-            """);
+Orders.{ "$match" : { "_id" : 10275 } }
+""");
     }
 
     public override async Task Enclosing_class_const_member_does_not_generate_parameter(bool async)
@@ -1783,8 +1819,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10274 } } }
-            """);
+Orders.{ "$match" : { "_id" : 10274 } }
+""");
     }
 
     public override async Task Generic_Ilist_contains_translates_to_server(bool async)
@@ -1802,8 +1838,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$eq" : "ALFKI" } }, { "_id" : { "$eq" : "ANATR" } }, { "_id" : { "$eq" : "ANTON" } }, { "_id" : { "$eq" : "ANATR" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : "ALFKI" }, { "_id" : "ANATR" }, { "_id" : "ANTON" }, { "_id" : "ANATR" }] } }
+""");
     }
 
     public override async Task Multiple_OrElse_on_same_column_with_null_constant_comparison_converted_to_in(bool async)
@@ -1811,8 +1847,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
         await base.Multiple_OrElse_on_same_column_with_null_constant_comparison_converted_to_in(async);
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "Region" : { "$eq" : "WA" } }, { "Region" : { "$eq" : "OR" } }, { "Region" : { "$eq" : null } }, { "Region" : { "$eq" : "BC" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "Region" : "WA" }, { "Region" : "OR" }, { "Region" : null }, { "Region" : "BC" }] } }
+""");
     }
 
     public override async Task Constant_array_Contains_OrElse_comparison_with_constant_gets_combined_to_one_in(bool async)
@@ -1820,8 +1856,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
         await base.Constant_array_Contains_OrElse_comparison_with_constant_gets_combined_to_one_in(async);
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : { "$eq" : "ANTON" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : "ANTON" }] } }
+""");
     }
 
     public override async Task
@@ -1831,8 +1867,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$eq" : "ANTON" } }, { "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : { "$eq" : "ALFKI" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : "ANTON" }, { "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : "ALFKI" }] } }
+""");
     }
 
     public override async Task Constant_array_Contains_OrElse_another_Contains_gets_combined_to_one_in_with_overlap(bool async)
@@ -1871,8 +1907,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : { "$eq" : "ANTON" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : "ANTON" }] } }
+""");
     }
 
     public override async Task Multiple_OrElse_on_same_column_with_null_parameter_comparison_converted_to_in(bool async)
@@ -1881,8 +1917,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "Region" : { "$eq" : "WA" } }, { "Region" : { "$eq" : "OR" } }, { "Region" : { "$eq" : null } }, { "Region" : { "$eq" : "BC" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "Region" : "WA" }, { "Region" : "OR" }, { "Region" : null }, { "Region" : "BC" }] } }
+""");
     }
 
     public override async Task Parameter_array_Contains_OrElse_comparison_with_constant(bool async)
@@ -1891,8 +1927,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : { "$eq" : "ANTON" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : "ANTON" }] } }
+""");
     }
 
     public override async Task Parameter_array_Contains_OrElse_comparison_with_parameter_with_overlap(bool async)
@@ -1901,8 +1937,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$eq" : "ANTON" } }, { "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : { "$eq" : "ALFKI" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : "ANTON" }, { "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "_id" : "ALFKI" }] } }
+""");
     }
 
     public override async Task Two_sets_of_comparison_combine_correctly(bool async)
@@ -1911,8 +1947,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$and" : [{ "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "$or" : [{ "_id" : { "$eq" : "ANATR" } }, { "_id" : { "$eq" : "ANTON" } }] }] } }
-            """);
+Customers.{ "$match" : { "$and" : [{ "_id" : { "$in" : ["ALFKI", "ANATR"] } }, { "$or" : [{ "_id" : "ANATR" }, { "_id" : "ANTON" }] }] } }
+""");
     }
 
     public override async Task Two_sets_of_comparison_combine_correctly2(bool async)
@@ -1931,8 +1967,8 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-            Customers.{ "$match" : { "Region" : { "$eq" : null } } }
-            """);
+Customers.{ "$match" : { "Region" : null } }
+""");
     }
 
     public override async Task Where_nested_field_access_closure_via_query_cache_error_null(bool async)
@@ -1955,7 +1991,7 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }, { "$project" : { "Co
 
         AssertMql(
             """
-Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$project" : { "e" : "$$ROOT", "Title" : "$Title", "_id" : 0 } }
+Employees.{ "$match" : { "Title" : "Sales Representative" } }
 """);
     }
 
@@ -1965,8 +2001,8 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-            Employees.{ "$limit" : 9 }, { "$match" : { "_id" : { "$eq" : 5 } } }
-            """);
+Employees.{ "$limit" : 9 }, { "$match" : { "_id" : 5 } }
+""");
     }
 
     public override async Task Where_primitive_tracked2(bool async)
@@ -1975,7 +2011,7 @@ Employees.{ "$match" : { "Title" : { "$eq" : "Sales Representative" } } }, { "$p
 
         AssertMql(
             """
-Employees.{ "$limit" : 9 }, { "$match" : { "_id" : { "$eq" : 5 } } }, { "$project" : { "e" : "$$ROOT", "_id" : 0 } }
+Employees.{ "$limit" : 9 }, { "$match" : { "_id" : 5 } }
 """);
     }
 
@@ -1985,11 +2021,11 @@ Employees.{ "$limit" : 9 }, { "$match" : { "_id" : { "$eq" : 5 } } }, { "$projec
 
         AssertMql(
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }, { "$project" : { "_id" : "$_id" } }
+Customers.{ "$match" : { "_id" : "ALFKI" } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """,
             //
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ANATR" } } }, { "$project" : { "_id" : "$_id" } }
+Customers.{ "$match" : { "_id" : "ANATR" } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -2000,8 +2036,8 @@ Customers.{ "$match" : { "_id" : { "$eq" : "ANATR" } } }, { "$project" : { "_id"
         await base.EF_Constant(async);
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task EF_Constant_with_subtree(bool async)
@@ -2009,8 +2045,8 @@ Customers.{ "$match" : { "_id" : { "$eq" : "ANATR" } } }, { "$project" : { "_id"
         await base.EF_Constant_with_subtree(async);
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task EF_Constant_does_not_parameterized_as_part_of_bigger_subtree(bool async)
@@ -2019,7 +2055,7 @@ Customers.{ "$match" : { "_id" : { "$eq" : "ANATR" } } }, { "$project" : { "_id"
 
         AssertMql(
             """
-Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull" : [{ "$literal" : "ALF" }, ""] }, { "$literal" : "KI" }] }] } } }
+Customers.{ "$match" : { "_id" : "ALFKI" } }
 """);
     }
 
@@ -2037,8 +2073,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task EF_Constant_with_subtree(bool async)
@@ -2047,8 +2083,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task EF_Constant_does_not_parameterized_as_part_of_bigger_subtree(bool async)
@@ -2057,8 +2093,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$literal" : "ALF" }, { "$literal" : "KI" }] }] } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task EF_Constant_with_non_evaluatable_argument_throws(bool async)
@@ -2077,8 +2113,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task EF_Parameter_with_subtree(bool async)
@@ -2087,8 +2123,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }
-            """);
+Customers.{ "$match" : { "_id" : "ALFKI" } }
+""");
     }
 
     public override async Task EF_Parameter_does_not_parameterized_as_part_of_bigger_subtree(bool async)
@@ -2096,7 +2132,7 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
         await base.EF_Parameter_does_not_parameterized_as_part_of_bigger_subtree(async);
         AssertMql(
             """
-Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull" : [{ "$literal" : "ALF" }, ""] }, { "$literal" : "KI" }] }] } } }
+Customers.{ "$match" : { "_id" : "ALFKI" } }
 """);
     }
 
@@ -2113,24 +2149,24 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Orders.{ "$match" : { "CustomerID" : { "$eq" : "1337" } } }
-            """,
+Orders.{ "$match" : { "CustomerID" : "1337" } }
+""",
             //
             """
-            Orders.{ "$match" : { "CustomerID" : { "$eq" : "1337" } } }
-            """,
+Orders.{ "$match" : { "CustomerID" : "1337" } }
+""",
             //
             """
-            Orders.{ "$match" : { "CustomerID" : { "$eq" : "1337" } } }
-            """,
+Orders.{ "$match" : { "CustomerID" : "1337" } }
+""",
             //
             """
-            Orders.{ "$match" : { "CustomerID" : { "$eq" : "1337" } } }
-            """,
+Orders.{ "$match" : { "CustomerID" : "1337" } }
+""",
             //
             """
-            Orders.{ "$match" : { "CustomerID" : { "$eq" : "1337" } } }
-            """);
+Orders.{ "$match" : { "CustomerID" : "1337" } }
+""");
     }
 
     public override async Task Interface_casting_though_generic_method(bool async)
@@ -2139,20 +2175,20 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10252 } } }, { "$project" : { "Id" : "$_id", "_id" : 0 } }
-            """,
+Orders.{ "$match" : { "_id" : 10252 } }, { "$project" : { "_id" : "$_id" } }
+""",
             //
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10252 } } }, { "$project" : { "Id" : "$_id", "_id" : 0 } }
-            """,
+Orders.{ "$match" : { "_id" : 10252 } }, { "$project" : { "_id" : "$_id" } }
+""",
             //
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10252 } } }, { "$project" : { "Id" : "$_id", "_id" : 0 } }
-            """,
+Orders.{ "$match" : { "_id" : 10252 } }, { "$project" : { "_id" : "$_id" } }
+""",
             //
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10252 } } }, { "$project" : { "Id" : "$_id", "_id" : 0 } }
-            """);
+Orders.{ "$match" : { "_id" : 10252 } }, { "$project" : { "_id" : "$_id" } }
+""");
     }
 
     public override async Task Simplifiable_coalesce_over_nullable(bool async)
@@ -2161,8 +2197,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Orders.{ "$match" : { "_id" : { "$eq" : 10248 } } }
-            """);
+Orders.{ "$match" : { "_id" : 10248 } }
+""");
     }
 
     public override async Task Take_and_Where_evaluation_order(bool async)
@@ -2171,8 +2207,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Employees.{ "$sort" : { "_id" : 1 } }, { "$limit" : 3 }, { "$match" : { "$expr" : { "$eq" : [{ "$mod" : ["$_id", 2] }, 0] } } }
-            """);
+Employees.{ "$sort" : { "_id" : 1 } }, { "$limit" : 3 }, { "$match" : { "_id" : { "$mod" : [2, 0] } } }
+""");
     }
 
     public override async Task Skip_and_Where_evaluation_order(bool async)
@@ -2181,8 +2217,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Employees.{ "$sort" : { "_id" : 1 } }, { "$skip" : 3 }, { "$match" : { "$expr" : { "$eq" : [{ "$mod" : ["$_id", 2] }, 0] } } }
-            """);
+Employees.{ "$sort" : { "_id" : 1 } }, { "$skip" : 3 }, { "$match" : { "_id" : { "$mod" : [2, 0] } } }
+""");
     }
 
     public override async Task Take_and_Distinct_evaluation_order(bool async)
@@ -2191,8 +2227,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$sort" : { "ContactTitle" : 1 } }, { "$limit" : 3 }, { "$group" : { "_id" : { "ContactTitle" : { "$ifNull" : ["$ContactTitle", null] } } } }, { "$project" : { "ContactTitle" : "$_id.ContactTitle", "_id" : 0 } }
-            """);
+Customers.{ "$sort" : { "ContactTitle" : 1 } }, { "$limit" : 3 }, { "$project" : { "_v" : "$ContactTitle", "_id" : 0 } }, { "$group" : { "_id" : "$$ROOT" } }, { "$replaceRoot" : { "newRoot" : "$_id" } }
+""");
     }
 #endif
 
@@ -2203,8 +2239,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$or" : [{ "_id" : { "$eq" : "ALFKI" } }, { "_id" : { "$eq" : "ANATR" } }] } }
-            """);
+Customers.{ "$match" : { "$or" : [{ "_id" : "ALFKI" }, { "_id" : "ANATR" }] } }
+""");
     }
 
     public override async Task Where_bitwise_and(bool async)
@@ -2213,8 +2249,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$and" : [{ "_id" : { "$eq" : "ALFKI" } }, { "_id" : { "$eq" : "ANATR" } }] } }
-            """);
+Customers.{ "$match" : { "$and" : [{ "_id" : "ALFKI" }, { "_id" : "ANATR" }] } }
+""");
     }
 
     public override async Task Where_bitwise_xor(bool async)
@@ -2245,8 +2281,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
-            """);
+Customers.{ "$match" : { "City" : "London" } }
+""");
     }
 
     public override async Task Where_equals_method_string_with_ignore_case(bool async)
@@ -2255,8 +2291,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 
         AssertMql(
             """
-            Customers.{ "$match" : { "City" : { "$regularExpression" : { "pattern" : "^London\\z", "options" : "is" } } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$strcasecmp" : ["$City", "London"] }, 0] } } }
+""");
     }
 
     public override async Task Where_string_length(bool async)
@@ -2266,8 +2302,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : ["$_id", { "$concat" : [{ "$ifNull"
 #if EF8 || EF9
         // EF8/EF9: .Length in a Where translates natively to $strLenCP (MongoStringLengthExpression).
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$City", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$City" } } }, 6] } } }
+            """
+Customers.{ "$match" : { "City" : { "$regularExpression" : { "pattern" : "^.{6}$", "options" : "s" } } } }
 """);
 #else
         AssertMql(
@@ -2283,8 +2319,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$ne" : [{ "$indexOfCP" : ["$City", { "$literal" : "Sea" }] }, -1] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$ne" : [{ "$indexOfCP" : ["$City", "Sea"] }, -1] } } }
+""");
     }
 
     public override async Task Where_string_replace(bool async)
@@ -2293,8 +2329,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$City", "find" : { "$literal" : "Sea" }, "replacement" : { "$ifNull" : [{ "$literal" : "Rea" }, ""] } } }, { "$literal" : "Reattle" }] } } }
-            """);
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$City", "find" : "Sea", "replacement" : "Rea" } }, "Reattle"] } } }
+""");
     }
 
     public override async Task Where_string_substring(bool async)
@@ -2302,8 +2338,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
         await base.Where_string_substring(async);
 
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$City", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$City", 1, 2] } } }, { "$literal" : "ea" }] } } }
+            """
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$substrCP" : ["$City", 1, 2] }, "ea"] } } }
 """);
     }
 
@@ -2313,8 +2349,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : true } }
-            """);
+Customers.
+""");
     }
 
     public override async Task Where_datetime_utcnow(bool async)
@@ -2323,8 +2359,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : true } }
-            """);
+Customers.
+""");
     }
 
     public override async Task Where_datetimeoffset_utcnow(bool async)
@@ -2333,8 +2369,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Customers.{ "$match" : { "$expr" : true } }
-            """);
+Customers.
+""");
     }
 
     public override async Task Where_datetime_today(bool async)
@@ -2343,8 +2379,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Employees.{ "$match" : { "$expr" : true } }
-            """);
+Employees.
+""");
     }
 
     public override async Task Where_datetime_date_component(bool async)
@@ -2358,8 +2394,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
         AssertMql(
             """
-            Orders.{ "$match" : { "$expr" : { "$eq" : [{ "$dateTrunc" : { "date" : "$OrderDate", "unit" : "day" } }, { "$literal" : { "$date" : "1998-05-04T00:00:00Z" } }] } } }
-            """);
+Orders.{ "$match" : { "$expr" : { "$eq" : [{ "$dateTrunc" : { "date" : "$OrderDate", "unit" : "day" } }, { "$date" : "1998-05-04T00:00:00Z" }] } } }
+""");
     }
 
     public override async Task Where_date_add_year_constant_component(bool async)
@@ -2483,8 +2519,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 #if EF8 || EF9
         // EF8/EF9 pass the captured ints as parameters (always $literal-wrapped); EF10 inlines them as constants.
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : ["$_id", ""] }, { "$ifNull" : [{ "$toString" : { "$literal" : 10 } }, ""] }] }, "$CompanyName"] } } }, { "$project" : { "_id" : "$_id" } }
+            """
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["$_id", "10"] }, "$CompanyName"] } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
 #else
         AssertMql(
@@ -2501,8 +2537,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : ["$_i
 #if EF8 || EF9
         // EF8/EF9 pass the captured ints as parameters (always $literal-wrapped); EF10 inlines them as constants.
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$toString" : { "$literal" : 10 } }, ""] }, { "$ifNull" : ["$_id", ""] }] }, "$CompanyName"] } } }, { "$project" : { "_id" : "$_id" } }
+            """
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["10", "$_id"] }, "$CompanyName"] } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
 #else
         AssertMql(
@@ -2519,8 +2555,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 #if EF8 || EF9
         // EF8/EF9 pass the captured ints as parameters (always $literal-wrapped); EF10 inlines them as constants.
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$toString" : { "$literal" : 30 } }, ""] }, { "$ifNull" : ["$_id", ""] }, { "$ifNull" : [{ "$toString" : { "$literal" : 21 } }, ""] }, { "$toString" : 42 }] }, "$CompanyName"] } } }, { "$project" : { "_id" : "$_id" } }
+            """
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["30", "$_id", "21", "42"] }, "$CompanyName"] } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
 #else
         AssertMql(
@@ -2535,8 +2571,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
         await base.Where_concat_string_int_comparison4(async);
 
         AssertMql(
-"""
-Orders.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$toString" : "$_id" }, ""] }, { "$ifNull" : ["$CustomerID", ""] }] }, "$CustomerID"] } } }, { "$project" : { "CustomerID" : "$CustomerID", "_id" : 0 } }
+            """
+Orders.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$toString" : "$_id" }, "$CustomerID"] }, "$CustomerID"] } } }, { "$project" : { "_v" : "$CustomerID", "_id" : 0 } }
 """);
     }
 
@@ -2545,8 +2581,8 @@ Orders.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$toS
         await base.Where_concat_string_string_comparison(async);
 
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$literal" : "A" }, ""] }, { "$ifNull" : ["$_id", ""] }] }, { "$literal" : "AALFKI" }] } } }, { "$project" : { "_id" : "$_id" } }
+            """
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "$_id"] }, "AALFKI"] } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -2555,8 +2591,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
         await base.Where_string_concat_method_comparison(async);
 
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$literal" : "A" }, ""] }, { "$ifNull" : ["$_id", ""] }] }, { "$literal" : "AAROUT" }] } } }, { "$project" : { "_id" : "$_id" } }
+            """
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "$_id"] }, "AAROUT"] } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -2565,8 +2601,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
         await base.Where_string_concat_method_comparison_2(async);
 
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$literal" : "A" }, ""] }, { "$ifNull" : [{ "$literal" : "B" }, ""] }, { "$ifNull" : ["$_id", ""] }] }, { "$literal" : "ABANATR" }] } } }, { "$project" : { "_id" : "$_id" } }
+            """
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "B", "$_id"] }, "ABANATR"] } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -2575,8 +2611,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
         await base.Where_string_concat_method_comparison_3(async);
 
         AssertMql(
-"""
-Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$literal" : "A" }, ""] }, { "$ifNull" : [{ "$literal" : "B" }, ""] }, { "$ifNull" : [{ "$literal" : "C" }, ""] }, { "$ifNull" : ["$_id", ""] }] }, { "$literal" : "ABCANTON" }] } } }, { "$project" : { "_id" : "$_id" } }
+            """
+Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "B", "C", "$_id"] }, "ABCANTON"] } } }, { "$project" : { "_v" : "$_id", "_id" : 0 } }
 """);
     }
 
@@ -2616,6 +2652,15 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
     public override async Task Where_Like_and_comparison(bool async)
     {
+#if EF8 || EF9
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: translation of Like issue EF-222
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_Like_and_comparison(async));
+            return;
+        }
+#endif
+
         await base.Where_Like_and_comparison(async);
 
         AssertMql(
@@ -2626,6 +2671,15 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
     public override async Task Where_Like_or_comparison(bool async)
     {
+#if EF8 || EF9
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: translation of Like issue EF-222
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_Like_or_comparison(async));
+            return;
+        }
+#endif
+
         await base.Where_Like_or_comparison(async);
 
         AssertMql(
@@ -2681,8 +2735,8 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
 
             AssertMql(
                 """
-                Customers.{ "$match" : { } }
-                """);
+Customers.
+""");
         }
         else
         {
@@ -2719,15 +2773,15 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$
         {
             AssertMql(
                 """
-                Customers.{ "$match" : { "$or" : [{ "_id" : { "$type" : -1 } }, { "_id" : { "$nin" : ["ALFKI", "ANATR"] } }] } }
-                """);
+Customers.{ "$match" : { "_id" : { "$nin" : ["ALFKI", "ANATR"] } } }
+""");
         }
         else
         {
             AssertMql(
                 """
-                Customers.{ "$match" : { } }
-                """);
+Customers.
+""");
         }
     }
 

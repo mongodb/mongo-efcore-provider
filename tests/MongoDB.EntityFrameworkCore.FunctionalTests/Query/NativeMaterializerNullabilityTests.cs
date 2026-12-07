@@ -348,7 +348,7 @@ public class NativeMaterializerNullabilityTests(TemporaryDatabaseFixture databas
     // EF's own message for reading a null through Nullable<T>.Value, which is what EF relational throws for a null
     // behind a non-nullable projected type (upstream Non_nullable_property_through_optional_navigation).
 
-    // Native (default) and NativeOnly both run the native pipeline and throw EF's exception. DriverLinq is not asserted:
+    // Native and NativeOnly both run the native pipeline and throw EF's exception. DriverLinq is not asserted:
     // it sends an unguarded $strLenCP/$indexOfCP, which fails server-side on a null string.
     private static void AssertThrowsNullableObjectMustHaveAValue(Action<MongoQueryProvider> run)
     {

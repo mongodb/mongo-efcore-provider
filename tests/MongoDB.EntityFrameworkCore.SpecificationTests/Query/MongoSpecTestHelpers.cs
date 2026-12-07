@@ -38,6 +38,14 @@ internal static class MongoSpecTestHelpers
         => FunctionalTests.Utilities.TestQueryProvider.IsNativeOnly;
 
     /// <summary>
+    /// True when the spec contexts run under <c>MongoQueryProvider.DriverLinq</c>, the default unless
+    /// <c>MONGODB_EF_QUERY_PROVIDER</c> selects a native mode. Tests the driver's LINQ provider cannot translate assert
+    /// that failure here, and keep their native expectation for the native modes.
+    /// </summary>
+    internal static bool IsDriverLinq
+        => FunctionalTests.Utilities.TestQueryProvider.IsDriverLinq;
+
+    /// <summary>
     /// True for the exceptions a not-yet-translatable query legitimately throws: the native translator's
     /// <see cref="NativeTranslationNotSupportedException"/>, the driver's <see cref="ExpressionNotSupportedException"/>,
     /// or an <see cref="InvalidOperationException"/> that is EF's "The LINQ expression ... could not be translated"
@@ -84,6 +92,26 @@ internal static class MongoSpecTestHelpers
 
         throw new XunitException(
             $"Expected a translation failure but the query threw {exception.GetType()}: {exception.Message}");
+    }
+
+    /// <summary>
+    /// Asserts that <paramref name="query"/> fails under <see cref="IsDriverLinq"/>, where the driver's LINQ provider cannot run it. Any
+    /// translation or runtime failure is accepted (the exception type for an unsupported shape is not contract), but never a test
+    /// assertion exception: a query that runs and returns the wrong rows must still fail the test.
+    /// </summary>
+    internal static async Task AssertDriverLinqFailsAsync(Func<Task> query)
+    {
+        var exception = await Record.ExceptionAsync(query);
+        if (exception is null)
+        {
+            throw new XunitException("Expected the driver's LINQ provider to fail this query, but it ran.");
+        }
+
+        if (exception is XunitException)
+        {
+            throw new XunitException(
+                $"Expected a translation or runtime failure but the query failed an assertion: {exception.Message}", exception);
+        }
     }
 
     /// <summary>

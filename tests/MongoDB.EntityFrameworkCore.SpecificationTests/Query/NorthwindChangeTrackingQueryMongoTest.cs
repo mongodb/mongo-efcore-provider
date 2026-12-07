@@ -117,7 +117,7 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 2 }
         base.Precedence_of_tracking_modifiers5();
         AssertMql(
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }, { "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$unwind" : { "path" : "$_lookup_Orders", "preserveNullAndEmptyArrays" : false } }
+Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$unwind" : { "path" : "$_lookup_Orders", "preserveNullAndEmptyArrays" : false } }, { "$match" : { "_id" : "ALFKI" } }
 """);
     }
 
@@ -179,7 +179,7 @@ Employees.
 
         AssertMql(
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }, { "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$unwind" : { "path" : "$_lookup_Orders", "preserveNullAndEmptyArrays" : false } }
+Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$unwind" : { "path" : "$_lookup_Orders", "preserveNullAndEmptyArrays" : false } }, { "$match" : { "_id" : "ALFKI" } }
 """);
     }
 
@@ -227,11 +227,11 @@ Employees.
 
         AssertMql(
             """
-Customers.{ "$project" : { "PostalCode" : "$PostalCode", "_id" : 0 } }
+Customers.{ "$project" : { "_v" : "$PostalCode", "_id" : 0 } }
 """,
             //
             """
-Customers.{ "$project" : { "Region" : "$Region", "_id" : 0 } }
+Customers.{ "$project" : { "_v" : "$Region", "_id" : 0 } }
 """,
             //
             """
@@ -247,11 +247,11 @@ Customers.{ "$limit" : 1 }
 """,
             //
             """
-Customers.{ "$project" : { "PostalCode" : "$PostalCode", "_id" : 0 } }
+Customers.{ "$project" : { "_v" : "$PostalCode", "_id" : 0 } }
 """,
             //
             """
-Customers.{ "$project" : { "Region" : "$Region", "_id" : 0 } }
+Customers.{ "$project" : { "_v" : "$Region", "_id" : 0 } }
 """);
     }
 
@@ -260,7 +260,7 @@ Customers.{ "$project" : { "Region" : "$Region", "_id" : 0 } }
         base.Precedence_of_tracking_modifiers4();
         AssertMql(
             """
-Customers.{ "$match" : { "_id" : { "$eq" : "ALFKI" } } }, { "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$unwind" : { "path" : "$_lookup_Orders", "preserveNullAndEmptyArrays" : false } }
+Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$unwind" : { "path" : "$_lookup_Orders", "preserveNullAndEmptyArrays" : false } }, { "$match" : { "_id" : "ALFKI" } }
 """);
     }
 

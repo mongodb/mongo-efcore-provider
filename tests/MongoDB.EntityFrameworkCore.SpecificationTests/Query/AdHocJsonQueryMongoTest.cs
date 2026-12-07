@@ -59,8 +59,8 @@ public class AdHocJsonQueryMongoTest : AdHocJsonQueryTestBase
 
         AssertMql(
             """
-            Entities.{ "$match" : { "_id" : { "$lt" : 4 } } }, { "$project" : { "Id" : "$_id", "OptionalReference" : "$OptionalReference", "RequiredReference" : "$RequiredReference", "Collection" : "$Collection", "_id" : "$_id" } }
-            """);
+Entities.{ "$match" : { "_id" : { "$lt" : 4 } } }
+""");
     }
 
     public override async Task Project_nested_json_entity_with_missing_scalars(bool async)
@@ -82,8 +82,8 @@ public class AdHocJsonQueryMongoTest : AdHocJsonQueryTestBase
 
         AssertMql(
             """
-            Entities.{ "$match" : { "_id" : { "$eq" : 4 } } }, { "$project" : { "Id" : "$_id", "RequiredReference" : "$RequiredReference", "_id" : "$_id" } }
-            """);
+Entities.{ "$match" : { "_id" : 4 } }
+""");
     }
 
     public override async Task Project_root_entity_with_missing_required_navigation(bool async)
@@ -97,8 +97,8 @@ public class AdHocJsonQueryMongoTest : AdHocJsonQueryTestBase
 
         AssertMql(
             """
-            Entities.{ "$match" : { "_id" : { "$eq" : 5 } } }
-            """);
+Entities.{ "$match" : { "_id" : 5 } }
+""");
     }
 
     public override async Task Project_missing_required_navigation(bool async)
@@ -135,8 +135,8 @@ public class AdHocJsonQueryMongoTest : AdHocJsonQueryTestBase
 
         AssertMql(
             """
-            Entities.{ "$match" : { "_id" : { "$eq" : 6 } } }
-            """);
+Entities.{ "$match" : { "_id" : 6 } }
+""");
     }
 
     public override async Task Project_null_required_navigation(bool async)
@@ -168,8 +168,8 @@ public class AdHocJsonQueryMongoTest : AdHocJsonQueryTestBase
 
         AssertMql(
             """
-            Entities.{ "$match" : { "_id" : { "$eq" : 2 } } }, { "$project" : { "Id" : "$_id", "Number" : "$RequiredReference.Number", "_id" : 0 } }
-            """);
+Entities.{ "$match" : { "_id" : 2 } }, { "$project" : { "_id" : "$_id", "Number" : "$RequiredReference.Number" } }
+""");
     }
 
     public override async Task Project_null_required_scalar(bool async)
@@ -178,8 +178,8 @@ public class AdHocJsonQueryMongoTest : AdHocJsonQueryTestBase
 
         AssertMql(
             """
-            Entities.{ "$match" : { "_id" : { "$eq" : 4 } } }, { "$project" : { "Id" : "$_id", "Number" : "$RequiredReference.Number", "_id" : 0 } }
-            """);
+Entities.{ "$match" : { "_id" : 4 } }, { "$project" : { "_id" : "$_id", "Number" : "$RequiredReference.Number" } }
+""");
     }
 
     protected override void OnModelCreating21006(ModelBuilder modelBuilder)

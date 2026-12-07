@@ -14,7 +14,12 @@
 */
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query;
 using MongoDB.EntityFrameworkCore.Infrastructure;
+using MongoDB.EntityFrameworkCore.Query;
+using MongoDB.EntityFrameworkCore.Query.Factories;
 
 namespace MongoDB.EntityFrameworkCore.UnitTests.Infrastructure;
 
@@ -46,5 +51,57 @@ public class MongoOptionsExtensionDefaultQueryProviderTests
         {
             MongoOptionsExtension.DefaultQueryProvider = saved;
         }
+    }
+
+    // The UnitTests assembly never sets DefaultQueryProvider, so this pins the shipped default at every place it is
+    // resolved, independent of MONGODB_EF_QUERY_PROVIDER.
+    [Fact]
+    public void Shipped_default_is_DriverLinq_at_every_resolution_point()
+    {
+        Assert.Equal(MongoQueryProvider.DriverLinq, new MongoOptionsExtension().QueryProvider);
+
+        using var context = new DefaultContext(null);
+        var dependencies = context.GetService<QueryCompilationContextDependencies>();
+        var noMongoExtension = new DbContextOptionsBuilder().Options;
+
+        // The registered factory reads the extension; the two-argument factory falls back when there is none; the
+        // one-argument factory and the two-argument context are public constructors a subclass can bind to.
+        Assert.Equal(
+            MongoQueryProvider.DriverLinq,
+            ((MongoQueryCompilationContext)context.GetService<IQueryCompilationContextFactory>().Create(async: false)).QueryProvider);
+        Assert.Equal(
+            MongoQueryProvider.DriverLinq,
+            ((MongoQueryCompilationContext)new MongoQueryCompilationContextFactory(dependencies, noMongoExtension).Create(async: false)).QueryProvider);
+        Assert.Equal(
+            MongoQueryProvider.DriverLinq,
+            ((MongoQueryCompilationContext)new MongoQueryCompilationContextFactory(dependencies).Create(async: false)).QueryProvider);
+        Assert.Equal(MongoQueryProvider.DriverLinq, new MongoQueryCompilationContext(dependencies, async: false).QueryProvider);
+    }
+
+    [Fact]
+    public void Explicit_Native_wins_over_the_default_when_resolved_through_the_factory()
+    {
+        using var context = new DefaultContext(MongoQueryProvider.Native);
+
+        Assert.Equal(
+            MongoQueryProvider.Native,
+            ((MongoQueryCompilationContext)context.GetService<IQueryCompilationContextFactory>().Create(async: false)).QueryProvider);
+    }
+
+    private sealed class DefaultContext(MongoQueryProvider? queryProvider) : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            // The process-wide service provider cache throws past twenty providers, which the rest of the suite can already reach.
+            => optionsBuilder
+                .ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning))
+                .UseMongoDB(
+                "mongodb://localhost:27017", "db",
+                o =>
+                {
+                    if (queryProvider is { } provider)
+                    {
+                        o.UseQueryProvider(provider);
+                    }
+                });
     }
 }

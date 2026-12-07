@@ -811,7 +811,10 @@ public class Ef372DeepReferenceIncludeTests(TemporaryDatabaseFixture database)
             TemporaryDatabaseFixture database, string roots, string mids, string leaves, string tips,
             ILoggerFactory loggerFactory)
             : base(new DbContextOptionsBuilder<OptionalChainDbContext>()
-                .UseMongoDB(database.Client, database.MongoDatabase.DatabaseNamespace.DatabaseName)
+                // The test asserts the native pipeline's MQL, so it does not follow the default query provider.
+                .UseMongoDB(
+                    database.Client, database.MongoDatabase.DatabaseNamespace.DatabaseName,
+                    o => o.UseQueryProvider(MongoQueryProvider.Native))
                 .ReplaceService<IModelCacheKeyFactory, IgnoreCacheKeyFactory>()
                 .ConfigureWarnings(x => x.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning))
                 .UseLoggerFactory(loggerFactory)
