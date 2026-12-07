@@ -347,7 +347,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             if (declaringType == typeof(EF)
                 || declaringType == typeof(Queryable)
                 || declaringType == typeof(DbFunctionsExtensions)
-                || declaringType?.Namespace?.StartsWith("MongoDB.", StringComparison.Ordinal) == true)
+                || IsDriverOrProviderType(declaringType))
             {
                 _canBeEvaluated = false;
                 return node;
@@ -357,6 +357,15 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
         }
     }
 
+
+        // The driver refuses to evaluate only calls on five of its own helper classes (DateTimeExtensions, LinqExtensions,
+        // MongoEnumerable, Mql, StringExtensions) and AsQueryable. Every type in the driver's and in this provider's
+        // assemblies is refused here, which is at least that cautious; a method in any other assembly is evaluated by the
+        // driver, whatever its namespace, so it is evaluable here.
+        private static bool IsDriverOrProviderType(Type? declaringType)
+            => declaringType != null
+               && (declaringType.Assembly == typeof(MongoDB.Driver.Mql).Assembly
+                   || declaringType.Assembly == typeof(MongoEFToLinqTranslatingExpressionVisitor).Assembly);
     /// <summary>
     /// Replaces query parameters with their values, so that an expression the driver evaluates can be evaluated here.
     /// </summary>

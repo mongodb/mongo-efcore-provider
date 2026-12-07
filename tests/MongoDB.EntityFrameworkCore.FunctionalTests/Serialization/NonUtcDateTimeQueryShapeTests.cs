@@ -355,8 +355,8 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
     {
         var (collection, _) = SeedDated(allowNonUtc);
         using var db = DatedContext(collection, allowNonUtc);
-        // A delegate, because the provider does not treat a method declared in a MongoDB.* namespace (as Stamp is) as
-        // evaluated on the client.
+        // A delegate, so that the call is an Invoke on a captured value. (Before EF-491 treated only the driver and provider
+        // assemblies as not client-evaluable, a method in a MongoDB.* namespace such as Stamp was wrongly not evaluated.)
         Func<DateTime, DateTime> stamp = Stamp;
         var query = db.Entities.Where(e => e.Date < stamp(DateTime.Now));
 
@@ -365,6 +365,43 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
             var before = _stampCalls;
             Assert.Equal(["a", "b", "c", "d"], Names(query));
             Assert.Equal(1, _stampCalls - before);
+        }
+    }
+
+    // A helper declared in a MongoDB.* namespace (this project's) is evaluated by the driver on the client like any other
+    // method; only the driver's own helper classes and the provider's assembly are not.
+
+    private static DateTime ToUtc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    private static DateTime Unchanged(DateTime value) => value;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_compared_with_a_helper_in_a_MongoDB_namespace_that_returns_a_Utc_value(bool allowNonUtc)
+    {
+        var (collection, _) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+
+        Assert.Equal(["a", "b", "c", "d"], Names(db.Entities.Where(e => e.Date < ToUtc(DateTime.Now))));
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => e.Date < ToUtc(new DateTime(2020, 1, 3)))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_compared_with_a_helper_in_a_MongoDB_namespace_that_returns_a_non_Utc_value(bool allowNonUtc)
+    {
+        var (collection, _) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+
+        if (allowNonUtc)
+        {
+            Assert.Equal(["a", "b", "c", "d"], Names(db.Entities.Where(e => e.Date < Unchanged(DateTime.Now))));
+        }
+        else
+        {
+            AssertRejected(() => db.Entities.Where(e => e.Date < Unchanged(DateTime.Now)).ToList(), "Kind=Local");
         }
     }
 
