@@ -496,6 +496,111 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
             Names(lenient.Entities.Where(e => local.Contains((object)e.Date))));
     }
 
+    // A sequence class with a Contains method of its own. Where it is the receiver of that method it is sent as it is (it is
+    // checked, and then enumerated again by the driver); where it is passed to a LINQ method it is sent as the checked list.
+    // EF Core uses one node for every use of the same captured variable, so one query can do both.
+
+    private sealed class WithOwnContains(params DateTime[] values) : IEnumerable<DateTime>
+    {
+        public bool Contains(DateTime value) => values.Contains(value);
+
+        public IEnumerator<DateTime> GetEnumerator() => ((IEnumerable<DateTime>)values).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class ObjectsWithOwnContains(params object[] values) : IEnumerable<object>
+    {
+        public bool Contains(object value) => values.Contains(value);
+
+        public IEnumerator<object> GetEnumerator() => ((IEnumerable<object>)values).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sequence_with_its_own_Contains_used_as_the_receiver_and_as_an_argument(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var w = new WithOwnContains(B, B.AddDays(3));
+        var objects = new ObjectsWithOwnContains(B, B.AddDays(3));
+
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => w.Contains(e.Date))));
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => w.Any(d => d == e.Date))));
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => w.Any(d => d == e.Date) || w.Contains(e.Date))));
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => w.Contains(e.Date) || w.Any(d => d == e.Date))));
+        Assert.Equal(
+            ["a", "c"],
+            Names(db.Entities.Where(e => w.Contains(e.Date) || w.Any(d => d == e.Date) || w.Contains(e.Date) || w.Any(d => d == e.Date))));
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => objects.Contains((object)e.Date))));
+    }
+
+    [Fact]
+    public void Sequence_with_its_own_Contains_holding_a_non_utc_DateTime_is_rejected_in_either_role()
+    {
+        var collection = SeedEvents();
+        using var db = Context(collection, allowNonUtc: false);
+        var w = new WithOwnContains(B, Local);
+        var objects = new ObjectsWithOwnContains(B, Unspecified);
+
+        AssertRejected(() => db.Entities.Where(e => w.Contains(e.Date)).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => w.Any(d => d == e.Date) || w.Contains(e.Date)).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => objects.Contains((object)e.Date)).ToList(), "Kind=Unspecified");
+    }
+
+    // A compiled query, and a cached one whose captured variable is assigned another sequence between executions: each
+    // execution checks and sends the sequence it is given, once.
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Compiled_query_with_a_one_shot_sequence_parameter(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var namesIn = EF.CompileQuery(
+            (SingleEntityDbContext<Event> context, OneShotSequence dates)
+                => context.Entities.Where(e => dates.Contains(e.Date)).Select(e => e.Name));
+
+        var first = new OneShotSequence(B);
+        Assert.Equal(["a"], namesIn(db, first).Order().ToArray());
+        var second = new OneShotSequence(B.AddDays(3));
+        Assert.Equal(["c"], namesIn(db, second).Order().ToArray());
+        var third = new OneShotSequence(B, Local);
+        if (allowNonUtc)
+        {
+            namesIn(db, third).ToList();
+        }
+        else
+        {
+            AssertRejected(() => namesIn(db, third).ToList(), "Kind=Local");
+        }
+
+        var fourth = new OneShotSequence(B, B.AddDays(1));
+        Assert.Equal(["a", "b"], namesIn(db, fourth).Order().ToArray());
+        Assert.Equal([1, 1, 1, 1], new[] {first.Passes, second.Passes, third.Passes, fourth.Passes});
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cached_query_whose_captured_one_shot_sequence_is_reassigned(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var dates = new OneShotSequence(B);
+        var query = db.Entities.Where(e => dates.Contains(e.Date));
+
+        var first = dates;
+        Assert.Equal(["a"], Names(query));
+        dates = new OneShotSequence(B.AddDays(3));
+        Assert.Equal(["c"], Names(query));
+        Assert.Equal([1, 1], new[] {first.Passes, dates.Passes});
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -861,6 +966,25 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
             Names(db.Entities.Where(e => e.Date < DateTime.SpecifyKind(new DateTime(2030, 1, 1), DateTimeKind.Utc))));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_list_of_objects_gets_no_Local_exemption_from_a_Local_kind_property(bool allowNonUtc)
+    {
+        var collection = SeedLocalEvents(allowNonUtc);
+        using var db = LocalContext(collection, allowNonUtc);
+        object[] locals = [Local];
+
+        if (allowNonUtc)
+        {
+            Assert.Equal(["a"], Names(db.Entities.Where(e => locals.Contains((object)e.LocalDate))));
+        }
+        else
+        {
+            AssertRejected(() => db.Entities.Where(e => locals.Contains((object)e.LocalDate)).ToList(), "Cannot write DateTime with Kind=Local;");
+        }
+    }
+
     [Fact]
     public void Local_kind_property_compared_with_an_Unspecified_value_is_rejected()
     {
@@ -1148,6 +1272,11 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         AssertRejected(() => db.Entities.Where(i => i.Slots.Concat(i.Others).Any(s => s.When == local)).ToList(), unnamed);
         AssertRejected(() => db.Entities.Where(i => i.Others.Concat(i.Slots).Any(s => s.When == local)).ToList(), unnamed);
         AssertRejected(() => db.Entities.Where(i => i.Slots.Union(i.Others).Any(s => s.When == local)).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Others.Union(i.Slots).Any(s => s.When == local)).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Slots.Intersect(i.Others).Any(s => s.When == local)).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Others.Intersect(i.Slots).Any(s => s.When == local)).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Slots.Except(i.Others).Any(s => s.When == local)).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Others.Except(i.Slots).Any(s => s.When == local)).ToList(), unnamed);
         AssertRejected(() => db.Entities.Where(i => i.Slots[0].When == local).ToList(), unnamed);
         AssertRejected(() => db.Entities.Where(i => i.Slots.First().When == local).ToList(), unnamed);
         Assert.Equal(["a"], Names(db.Entities.Where(i => i.Slots[0].When == slotUtc)));
@@ -1172,6 +1301,26 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
             Names(strict.Entities.Where(i => i.Owned.When == localAsUtc)),
             Names(lenient.Entities.Where(i => i.Owned.When == local)));
         Assert.Equal(["a", "b"], Names(lenient.Entities.Where(i => i.Slots.Any(s => s.When < DateTime.Now))));
+    }
+
+    // The owned-instance Contains is rewritten into an Any over the collection; with the opt-out its MQL is the same as before
+    // EF-491, and with the default options too.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Contains_of_an_owned_instance_renders_the_same_MQL_as_before(bool allowNonUtc)
+    {
+        var collection = SeedItems(localSlots: false, ownsManyFirst: false, variant: allowNonUtc);
+        var (loggerFactory, spy) = SpyLoggerProvider.Create();
+        using var db = SingleEntityDbContext.Create(
+            collection, loggerFactory, ConfigureItem(localSlots: false, ownsManyFirst: false),
+            optionsBuilderAction: allowNonUtc ? AllowNonUtc(collection) : null, sensitiveDataLogging: true);
+        var slot = new SharedSlot {When = Utc};
+
+        Assert.Equal(["a"], db.Entities.Where(i => i.Slots.Contains(slot)).Select(i => i.Name).ToArray());
+        Assert.Contains(
+            "{ \"$anyElementTrue\" : { \"$map\" : { \"input\" : \"$Slots\", \"as\" : \"v__0\", \"in\" : { \"$eq\" : [\"$$v__0.When\", ",
+            spy.GetLogMessageByEventId(MongoEventId.ExecutedMqlQuery));
     }
 
     private class ConvertedEvent : BaseIdEntity

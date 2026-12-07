@@ -1622,8 +1622,9 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
         var constantValue = TryEvaluateToConstant(item);
         if (constantValue != null)
         {
-            // Not "__x": EF Core 8 and 9 name query parameters "__...".
-            var parameter = Expression.Parameter(elementType, "element");
+            // EF Core 8 and 9 name query parameters "__...", so when values are checked the parameter is named otherwise (the
+            // driver renders both names as the same variable); with the opt-out the tree is exactly as before.
+            var parameter = Expression.Parameter(elementType, ValidatesDateTimes ? "_x" : "__x");
             var predicate = CreateEntityEqualityExpression(parameter, constantValue, properties, entityType.IsOwned());
             var lambda = Expression.Lambda(predicate, parameter);
 
