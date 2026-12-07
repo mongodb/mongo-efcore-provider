@@ -49,22 +49,24 @@ that currently lack a ticket. Counts are sourced from `tests/MongoDB.EntityFrame
 | [EF-232](https://jira.mongodb.org/browse/EF-232) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `Sum_with_no_data_cast_to_nullable` does not produce the EF-expected `null`. (The `Compiled_query_when_does_not_end_in_query_operator` failure that previously also cited EF-232 has been re-tagged as `EF-X011`.) | 0 |
 | [EF-234](https://jira.mongodb.org/browse/EF-234) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `EF.Functions.Random()` is not translated. | 0 |
 | [EF-235](https://jira.mongodb.org/browse/EF-235) | `Translate Convert methods issue EF-235` | `Convert.ToBoolean/Byte/Int*/Decimal/Double/String/...` calls are not translated. | 8 |
-| [EF-237](https://jira.mongodb.org/browse/EF-237) | `MathF mapping issue EF-237` | `MathF.*` overloads (the `float` Math API) are not translated. | 5 |
-| [EF-238](https://jira.mongodb.org/browse/EF-238) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `Math.Min` / `Math.Max` are not translated. | 0 |
-| [EF-239](https://jira.mongodb.org/browse/EF-239) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `Math.Sign` is not translated. | 0 |
-| [EF-240](https://jira.mongodb.org/browse/EF-240) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `Double.RadiansToDegrees` / `Double.DegreesToRadians` are not translated. | 0 |
-| [EF-241](https://jira.mongodb.org/browse/EF-241) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `String.TrimStart(...)` / `String.TrimEnd(...)` with a `char[]` argument are not translated. | 0 |
+| [EF-237](https://jira.mongodb.org/browse/EF-237) | `MathF mapping issue EF-237` / `MathF methods are not translated EF-237` | `MathF.*` overloads (the `float` Math API) are not translated. | 44 |
+| [EF-238](https://jira.mongodb.org/browse/EF-238) | `Math.Min and Math.Max are not translated EF-238` | `Math.Min` / `Math.Max` are not translated by the driver's LINQ provider. Handled by the native translator only, so the tests assert the failure under the default `DriverLinq` query provider. | 12 |
+| [EF-239](https://jira.mongodb.org/browse/EF-239) | `Math.Sign is not translated EF-239` | `Math.Sign` is not translated by the driver's LINQ provider. Handled by the native translator only, so the tests assert the failure under the default `DriverLinq` query provider. | 5 |
+| [EF-240](https://jira.mongodb.org/browse/EF-240) | `Double.RadiansToDegrees and Double.DegreesToRadians are not translated EF-240` | `Double.RadiansToDegrees` / `Double.DegreesToRadians` are not translated by the driver's LINQ provider. Handled by the native translator only, so the tests assert the failure under the default `DriverLinq` query provider. | 4 |
+| [EF-241](https://jira.mongodb.org/browse/EF-241) | `String.Trim overloads are not translated EF-241` | `String.Trim` / `TrimStart` / `TrimEnd` overloads (a `char` argument, no argument) are not translated by the driver's LINQ provider. Handled by the native translator only, so the tests assert the failure under the default `DriverLinq` query provider. | 10 |
 | [EF-242](https://jira.mongodb.org/browse/EF-242) | `DateOnly support issue EF-242` | `DateOnly.FromDateTime(...)` (and related `DateOnly` conversions) are not translated. | 1 |
-| [EF-243](https://jira.mongodb.org/browse/EF-243) | `StartsWith/Contains/EndsWith Ordinal/OrdinalIgnoreCase issue EF-243` | `string.StartsWith/Contains/EndsWith` with `StringComparison.Ordinal` or `OrdinalIgnoreCase` is not translated. | 3 |
-| [EF-245](https://jira.mongodb.org/browse/EF-245) | `String.Join issue EF-245` | `String.Join(separator, source.Select(...))` is not translated. | 4 |
+| [EF-243](https://jira.mongodb.org/browse/EF-243) | `StartsWith/Contains/EndsWith Ordinal/OrdinalIgnoreCase issue EF-243` / `StringComparison values are not translated EF-243` | `string.StartsWith/Contains/EndsWith` with `StringComparison.Ordinal` or `OrdinalIgnoreCase` is not translated. | 11 |
+| [EF-245](https://jira.mongodb.org/browse/EF-245) | `String.Join issue EF-245` / `String.Join is not translated EF-245` | `String.Join(separator, source.Select(...))` and `String.Join` over a literal array are not translated. | 6 |
 | [EF-246](https://jira.mongodb.org/browse/EF-246) | `DateTime subtraction issue EF-246` | `(dateA - dateB).TotalDays / TotalHours / TotalSeconds / TotalMilliseconds` is not translated. | 1 |
 | [EF-247](https://jira.mongodb.org/browse/EF-247) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `Regex.IsMatch` with a non-constant pattern is not translated. | 0 |
-| [EF-248](https://jira.mongodb.org/browse/EF-248) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `String.FirstOrDefault()` / `LastOrDefault()` (LINQ-on-string) is not translated. | 0 |
+| [EF-248](https://jira.mongodb.org/browse/EF-248) | `String.FirstOrDefault and String.LastOrDefault are not translated EF-248` | `String.FirstOrDefault()` / `LastOrDefault()` (LINQ-on-string) is not translated by the driver's LINQ provider. Handled by the native translator only, so the tests assert the failure under the default `DriverLinq` query provider. | 4 |
 | [EF-249](https://jira.mongodb.org/browse/EF-249) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `checked { ... }` arithmetic is not honored — the `Checked_context_with_arithmetic_does_not_fail` test sees a different exception than EF expects. | 0 |
 | [EF-252](https://jira.mongodb.org/browse/EF-252) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `Throws_on_concurrent_query_first/list` — the concurrency detector does not fire as the EF base test expects. | 0 |
 | [EF-253](https://jira.mongodb.org/browse/EF-253) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `OrderBy(x).ThenBy(x)` on the same column with different directions does not emit the expected MQL. | 0 |
 | [EF-254](https://jira.mongodb.org/browse/EF-254) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: `.Skip(0).Take(0)` with a parameter does not produce the expected empty result. | 0 |
 | [EF-371](https://jira.mongodb.org/browse/EF-371) | _(no remaining `// Fails:` tags)_ | **Resolved** — no `// Fails:` tags remain and the tests pass. Formerly: A self-referencing two-hop reference navigation (`e.Manager.Manager`) collapses to a single join and hop 2 degrades to an inner `$unwind`, so the query returns 0 rows instead of 6. Baselined green on EF10 by asserting the wrong-data failure; the EF8/EF9 arm is a translation failure tagged EF-X020. | 0 |
+| [EF-501](https://jira.mongodb.org/browse/EF-501) | `Math.Log2 (double) is not translated EF-501` | `Math.Log2` over a `double` is not translated by the driver's LINQ provider. Handled by the native translator only, so the test asserts the failure under the default `DriverLinq` query provider. | 1 |
+| [EF-502](https://jira.mongodb.org/browse/EF-502) | `Regex.IsMatch with a constant input is not translated EF-502` | `Regex.IsMatch` with a constant input and a document field as the pattern is not translated by the driver's LINQ provider. EF-247 (closed) covered the same shape for the native translator. | 1 |
 
 ## MongoDB C# Driver tickets — `CSHARP-NNNN`
 
@@ -411,9 +413,10 @@ translate or materialize asserts that failure under `MongoSpecTestHelpers.IsDriv
 translation or runtime failure and rejects a test-assertion exception, so a query that runs and returns the wrong rows still fails.
 
 Measured over the spec sources (distinct methods whose `IsDriverLinq` block carries a `// Fails:` comment, `#if` arms counted once):
-140. Of these, 94 reuse the `// Fails:` text (and ticket) the same method carried on `main`, and 46 carry no ticket: 45 are in the
-`MathTranslationsMongoTest` (32) and `StringTranslationsMongoTest` (13) classes, which are new and have no `main` baseline, and one
-more has none.
+140. Each carries a ticket: 94 reuse the `// Fails:` text and ticket the same method carried on `main`, and the other 46, which
+include the new `MathTranslationsMongoTest` (32) and `StringTranslationsMongoTest` (13) classes, reference the Math, String and
+cross-document tickets in the table above (EF-216, EF-237, EF-238, EF-239, EF-240, EF-241, EF-243, EF-245, EF-248) or the two filed
+for gaps that had none: EF-501 (`Math.Log2`) and EF-502 (`Regex.IsMatch` with a constant input).
 
 Differences from `main` that are not driver gaps, each noted in its test:
 - `Perform_identity_resolution_reuses_same_instances_across_joins`: `main` silently dropped the join's inner filter; the join is

@@ -3579,7 +3579,7 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 #if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Unsupported cross-DbSet query between 'Microsoft.EntityFrameworkCore.TestModels.Northwind.Customer')
+            // Fails: Cross-document navigation comparisons do not translate EF-216
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Comparing_collection_navigation_to_null(async));
             return;
         }

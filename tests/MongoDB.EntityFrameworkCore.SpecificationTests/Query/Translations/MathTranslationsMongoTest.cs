@@ -97,7 +97,7 @@ public class MathTranslationsMongoTest : MathTranslationsTestBase<MongoBasicType
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Ceiling(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Ceiling_float());
             return;
         }
@@ -136,7 +136,7 @@ public class MathTranslationsMongoTest : MathTranslationsTestBase<MongoBasicType
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Floor(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Floor_float());
             return;
         }
@@ -165,7 +165,7 @@ public class MathTranslationsMongoTest : MathTranslationsTestBase<MongoBasicType
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Exp(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Exp_float());
             return;
         }
@@ -194,7 +194,7 @@ public class MathTranslationsMongoTest : MathTranslationsTestBase<MongoBasicType
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Pow(b.Float, 2))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Power_float());
             return;
         }
@@ -240,7 +240,7 @@ public class MathTranslationsMongoTest : MathTranslationsTestBase<MongoBasicType
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Round(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Round_float());
             return;
         }
@@ -320,7 +320,7 @@ public class MathTranslationsMongoTest : MathTranslationsTestBase<MongoBasicType
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Truncate(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Truncate_float());
             return;
         }
@@ -381,7 +381,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Log(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Log_float());
             return;
         }
@@ -410,7 +410,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Log(b.Float, 7))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Log_with_newBase_float());
             return;
         }
@@ -439,7 +439,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Log10(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Log10_float());
             return;
         }
@@ -458,7 +458,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Log2(b.Double))
+            // Fails: Math.Log2 (double) is not translated EF-501
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Log2());
             return;
         }
@@ -486,7 +486,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Sqrt(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sqrt_float());
             return;
         }
@@ -505,7 +505,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Sign(b.Decimal))
+            // Fails: Math.Sign is not translated EF-239
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sign_decimal());
             return;
         }
@@ -528,7 +528,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Sign(b.Int))
+            // Fails: Math.Sign is not translated EF-239
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sign_int());
             return;
         }
@@ -552,7 +552,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Sign(b.Double))
+            // Fails: Math.Sign is not translated EF-239
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sign());
             return;
         }
@@ -582,7 +582,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Sign(b.Float))
+            // Fails: Math.Sign is not translated EF-239
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sign_float());
             return;
         }
@@ -611,7 +611,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Max(b.Int, (Convert(b.Short, Int32) - 3)))
+            // Fails: Math.Min and Math.Max are not translated EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max());
             return;
         }
@@ -630,7 +630,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Max((Convert(b.Short, Int32) - 3), Max(b.Int, 1)))
+            // Fails: Math.Min and Math.Max are not translated EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_nested());
             return;
         }
@@ -649,7 +649,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Max(Max(1, Max(b.Int, 2)), (Convert(b.Short, Int32) - 3)))
+            // Fails: Math.Min and Math.Max are not translated EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_nested_twice());
             return;
         }
@@ -668,7 +668,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Min(b.Int, (Convert(b.Short, Int32) + 3)))
+            // Fails: Math.Min and Math.Max are not translated EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min());
             return;
         }
@@ -687,7 +687,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Min((Convert(b.Short, Int32) + 3), Min(b.Int, 99999)))
+            // Fails: Math.Min and Math.Max are not translated EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min_nested());
             return;
         }
@@ -706,7 +706,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Min(Min(99999, Min(b.Int, 99998)), (Convert(b.Short, Int32) + 3)))
+            // Fails: Math.Min and Math.Max are not translated EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min_nested_twice());
             return;
         }
@@ -724,7 +724,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: RadiansToDegrees(b.Double))
+            // Fails: Double.RadiansToDegrees and Double.DegreesToRadians are not translated EF-240
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Degrees());
             return;
         }
@@ -743,7 +743,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: RadiansToDegrees(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Degrees_float());
             return;
         }
@@ -762,7 +762,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: DegreesToRadians(b.Double))
+            // Fails: Double.RadiansToDegrees and Double.DegreesToRadians are not translated EF-240
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Radians());
             return;
         }
@@ -781,7 +781,7 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: DegreesToRadians(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Radians_float());
             return;
         }
@@ -810,7 +810,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "Double" : { "$gte" : -1.0 } }, { 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Acos(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Acos_float());
             return;
         }
@@ -845,7 +845,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "Double" : { "$gte" : -1.0 } }, { 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Asin(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Asin_float());
             return;
         }
@@ -884,7 +884,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "Double" : { "$gte" : -1.0 } }, { 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Atan(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Atan_float());
             return;
         }
@@ -918,7 +918,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "Double" : { "$gte" : -1.0 } }, { 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Atan2(b.Float, 1))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Atan2_float());
             return;
         }
@@ -946,7 +946,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "Double" : { "$gte" : -1.0 } }, { 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Cos(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Cos_float());
             return;
         }
@@ -985,7 +985,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "Double" : { "$gte" : -1.0 } }, { 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Sin(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sin_float());
             return;
         }
@@ -1024,7 +1024,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "Double" : { "$gte" : -1.0 } }, { 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Tan(b.Float))
+            // Fails: MathF methods are not translated EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Tan_float());
             return;
         }

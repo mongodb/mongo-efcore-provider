@@ -472,7 +472,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$indexOfCP" : ["$Strin
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Ordinal in b.String.StartsWith("Se", Ordinal) because Ordinal is not suppo)
+            // Fails: StringComparison values are not translated EF-243
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.StartsWith_with_StringComparison_Ordinal());
             return;
         }
@@ -491,7 +491,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: OrdinalIgnoreCase in b.String.StartsWith("Se", OrdinalIgnoreCase) because)
+            // Fails: StringComparison values are not translated EF-243
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.StartsWith_with_StringComparison_OrdinalIgnoreCase());
             return;
         }
@@ -638,7 +638,7 @@ BasicTypesEntities.{ "$project" : { "_v" : { "$not" : { "$gte" : [{ "$indexOfCP"
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Ordinal in b.String.Contains("eattl", Ordinal) because Ordinal is not supp)
+            // Fails: StringComparison values are not translated EF-243
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Contains_with_StringComparison_Ordinal());
             return;
         }
@@ -657,7 +657,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: OrdinalIgnoreCase in b.String.Contains("EATTL", OrdinalIgnoreCase) because)
+            // Fails: StringComparison values are not translated EF-243
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Contains_with_StringComparison_OrdinalIgnoreCase());
             return;
         }
@@ -700,7 +700,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: b.String.TrimStart())
+            // Fails: String.Trim overloads are not translated EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimStart_without_arguments());
             return;
         }
@@ -719,7 +719,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$ltrim" : { "input" : 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: b.String.TrimStart(S))
+            // Fails: String.Trim overloads are not translated EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimStart_with_char_argument());
             return;
         }
@@ -748,7 +748,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: b.String.TrimEnd())
+            // Fails: String.Trim overloads are not translated EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimEnd_without_arguments());
             return;
         }
@@ -767,7 +767,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$rtrim" : { "input" : 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: b.String.TrimEnd(e))
+            // Fails: String.Trim overloads are not translated EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimEnd_with_char_argument());
             return;
         }
@@ -806,7 +806,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: b.String.Trim(S))
+            // Fails: String.Trim overloads are not translated EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Trim_with_char_argument_in_predicate());
             return;
         }
@@ -1155,7 +1155,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }, { "$mat
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: Join("|", new [] {b.String, "foo", null, "bar"}))
+            // Fails: String.Join is not translated EF-245
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Join_non_aggregate());
             return;
         }
@@ -1268,7 +1268,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "B", 
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (MongoDB.Bson.Serialization.Serializers.StringSerializer must implement IBsonArraySerializer to be us)
+            // Fails: String.FirstOrDefault and String.LastOrDefault are not translated EF-248
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.FirstOrDefault());
             return;
         }
@@ -1287,7 +1287,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (MongoDB.Bson.Serialization.Serializers.StringSerializer must implement IBsonArraySerializer to be us)
+            // Fails: String.FirstOrDefault and String.LastOrDefault are not translated EF-248
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.LastOrDefault());
             return;
         }
@@ -1316,7 +1316,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 #if EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: the driver's LINQ provider cannot run this query (Expression not supported: IsMatch("Seattle", b.String))
+            // Fails: Regex.IsMatch with a constant input is not translated EF-502
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Regex_IsMatch_constant_input());
             return;
         }
