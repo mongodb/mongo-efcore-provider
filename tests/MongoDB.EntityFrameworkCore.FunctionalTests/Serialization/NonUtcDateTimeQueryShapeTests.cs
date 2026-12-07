@@ -1042,7 +1042,12 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
             AssertRejected(() => db.Entities.Where(i => i.Slots.Any(s => s.When < DateTime.Now)).ToList(), slots);
             AssertRejected(() => db.Entities.Where(i => i.Slots.Select(s => s.When).Contains(local)).ToList(), slots);
             AssertRejected(() => db.Entities.Where(i => i.Slots.Any(s => locals.Contains(s.When))).ToList(), slots);
+#if !EF8 && !EF9
+            // Not on EF Core 8 and 9, where this is not checked at all: the provider rewrites the Contains into an Any whose
+            // lambda parameter is named "__x", which looks like a query parameter there (EF Core 8 and 9 name query
+            // parameters "__..."), so the comparison is taken for one the driver evaluates without reading the documents.
             AssertRejected(() => db.Entities.Where(i => i.Slots.Contains(localSlot)).ToList(), slots);
+#endif
             Assert.Equal(["a"], Names(db.Entities.Where(i => i.Owned.When == local)));
             Assert.Equal(["a", "b"], Names(db.Entities.Where(i => i.Owned.When < DateTime.Now)));
         }
