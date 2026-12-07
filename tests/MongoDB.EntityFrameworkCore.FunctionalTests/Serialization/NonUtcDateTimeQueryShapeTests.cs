@@ -333,6 +333,37 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         AssertRejected(() => db.Entities.Select(e => new {Now = DateTime.Now}).ToList(), "Kind=Local");
     }
 
+    // A DateTime value that the driver evaluates is evaluated once per execution, here, and sent as a constant; so code in it
+    // runs once, and the value checked is the value sent.
+
+    private static int _stampCalls;
+
+    private static DateTime Stamp(DateTime value)
+    {
+        Interlocked.Increment(ref _stampCalls);
+        return value.ToUniversalTime();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Code_in_a_DateTime_value_evaluated_by_the_driver_runs_once_per_execution(bool allowNonUtc)
+    {
+        var (collection, _) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+        // A delegate, because the provider does not treat a method declared in a MongoDB.* namespace (as Stamp is) as
+        // evaluated on the client.
+        Func<DateTime, DateTime> stamp = Stamp;
+        var query = db.Entities.Where(e => e.Date < stamp(DateTime.Now));
+
+        for (var execution = 0; execution < 2; execution++)
+        {
+            var before = _stampCalls;
+            Assert.Equal(["a", "b", "c", "d"], Names(query));
+            Assert.Equal(1, _stampCalls - before);
+        }
+    }
+
     // A long chain of conditions: deciding which parts the driver evaluates must not cost more for each condition added. 150
     // terms, because a much deeper tree (about 270 terms here) overflows the stack of the translation, whatever the options.
 

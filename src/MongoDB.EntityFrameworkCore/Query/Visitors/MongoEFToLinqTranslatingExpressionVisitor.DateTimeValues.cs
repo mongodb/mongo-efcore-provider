@@ -35,11 +35,12 @@ namespace MongoDB.EntityFrameworkCore.Query.Visitors;
 /// driver serializers. So a non-Utc value cannot be caught when it is serialized; it is caught here instead, where it enters
 /// the translated tree: every constant, every query parameter value (the parameter is replaced by a constant here), and
 /// every expression that driver LINQ evaluates on the client because it references nothing from the documents (for
-/// example <c>new DateTime(2008, 10, 24)</c> or <c>DateTime.Now</c>, which EF Core leaves in the tree); such an expression
-/// whose value cannot be a <see cref="DateTime"/>, such as <c>DateTime.Now.Year</c>, sends no <see cref="DateTime"/>, so
-/// nothing inside it is checked. Each element of a sequence of <see cref="DateTime"/> (a <c>Contains</c> list) is checked
-/// too. The rule itself is <see cref="UtcDateTimeSerializer.Validate"/>; with <c>AllowNonUtcDateTimes()</c> nothing is
-/// checked.
+/// example <c>new DateTime(2008, 10, 24)</c> or <c>DateTime.Now</c>, which EF Core leaves in the tree; a
+/// <see cref="DateTime"/> value of such an expression is evaluated here and sent as a constant in its place); such an
+/// expression whose value cannot be a <see cref="DateTime"/>, such as <c>DateTime.Now.Year</c>, sends no
+/// <see cref="DateTime"/>, so nothing inside it is checked. Each element of a sequence of <see cref="DateTime"/> (a
+/// <c>Contains</c> list) is checked too. The rule itself is <see cref="UtcDateTimeSerializer.Validate"/>; with
+/// <c>AllowNonUtcDateTimes()</c> nothing is checked.
 /// <para>
 /// A value compared directly with a property (<c>==</c>, <c>!=</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c>,
 /// <c>Equals</c>, or as an element of a <c>Contains</c> list) is serialized by the driver with that property's serializer,
@@ -176,7 +177,16 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
 
         if (IsDriverEvaluatedDateTimeValue(expression))
         {
-            ValidateDateTimeValue(expression, EvaluateDriverEvaluatedValue(expression));
+            var evaluated = TryEvaluateDriverEvaluatedValue(expression, out var value);
+            ValidateDateTimeValue(expression, value);
+
+            // Send the value checked, rather than leave the driver to evaluate the expression again: code in it then runs once
+            // per execution, and the value sent is the value checked. The constant is not visited: it was checked above,
+            // against the property it is compared with, which VisitConstant would not know. Sequences are left to the driver.
+            if (evaluated && expression.Type.UnwrapNullableType() == typeof(DateTime))
+            {
+                return Expression.Constant(value, expression.Type);
+            }
         }
         else if (!IsDriverEvaluatedNonDateTimeValue(expression))
         {
@@ -236,17 +246,19 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
                || type == typeof(DateTimeOffset);
     }
 
-    private object? EvaluateDriverEvaluatedValue(Expression expression)
+    private bool TryEvaluateDriverEvaluatedValue(Expression expression, out object? value)
     {
         var body = new QueryParameterValueInliner(_queryContext).Visit(expression);
         try
         {
-            return Expression.Lambda<Func<object?>>(Expression.Convert(body, typeof(object))).Compile(preferInterpretation: true)();
+            value = Expression.Lambda<Func<object?>>(Expression.Convert(body, typeof(object))).Compile(preferInterpretation: true)();
+            return true;
         }
         catch
         {
-            // The driver evaluates it again, and reports any failure itself.
-            return null;
+            // Left in the tree: the driver evaluates it again, and reports any failure itself.
+            value = null;
+            return false;
         }
     }
 
