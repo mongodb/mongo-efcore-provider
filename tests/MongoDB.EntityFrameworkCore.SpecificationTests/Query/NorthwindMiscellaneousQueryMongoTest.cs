@@ -3576,14 +3576,12 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^A", "o
 
     public override async Task Comparing_collection_navigation_to_null(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Cross-document navigation comparisons do not translate EF-216
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Comparing_collection_navigation_to_null(async));
             return;
         }
-#endif
 
         // The aggregate or quantifier over the navigation collection reads a `$lookup` array; the base test checks the rows.
         await base.Comparing_collection_navigation_to_null(async);
@@ -3700,14 +3698,12 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$skip" : 5 }, { "$limit" : 10 }, { "$p
 
     public override async Task Join_take_count_works(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Join/GroupJoin inner sub-query (filtered/ordered) not supported EF-X022
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Join_take_count_works(async));
             return;
         }
-#endif
 
         // The filtered inner side is carried in the $lookup sub-pipeline; the base test checks the rows.
         await base.Join_take_count_works(async);
@@ -3749,14 +3745,12 @@ Orders.{ "$match" : { "_id" : { "$lt" : 10300 } } }, { "$lookup" : { "from" : "C
 
     public override async Task Let_subquery_with_multiple_occurrences(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Cross-document navigation access issue EF-216
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Let_subquery_with_multiple_occurrences(async));
             return;
         }
-#endif
 
         await base.Let_subquery_with_multiple_occurrences(async);
 
@@ -4221,7 +4215,6 @@ Employees.{ "$limit" : 1 }, { "$project" : { "_id" : 0, "_v" : null } }
 
     public override async Task Throws_on_concurrent_query_first(bool async)
     {
-#if EF8 || EF9 || EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Concurrency detector tests broken EF-252
@@ -4241,7 +4234,6 @@ Employees.{ "$limit" : 1 }, { "$project" : { "_id" : 0, "_v" : null } }
 
             return;
         }
-#endif
 
         // The blocking query (Customers.Select(c => Process(c, ...))) runs natively, and the native path's
         // per-row concurrency-detector guard (QueryingEnumerable) holds during Process(), so the concurrent
@@ -4266,7 +4258,6 @@ Employees.{ "$limit" : 1 }, { "$project" : { "_id" : 0, "_v" : null } }
 
     public override async Task Non_nullable_property_through_optional_navigation(bool async)
     {
-#if EF8 || EF9 || EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Not throwing expected translation failed exception from EF, but still throws EF-X002
@@ -4283,7 +4274,6 @@ Employees.{ "$limit" : 1 }, { "$project" : { "_id" : 0, "_v" : null } }
 
             return;
         }
-#endif
 
         // Upstream asserts InvalidOperationException "Nullable object must have a value.", EF relational's answer for
         // the customers with a null Region. The native pipeline renders a null-safe $strLenCP, reads it as int? and
@@ -4382,15 +4372,14 @@ Customers.{ "$match" : { "City" : "London" } }, { "$sort" : { "City" : 1, "_id" 
 
     public override async Task Max_on_empty_sequence_throws(bool async)
     {
-#if EF8 || EF9 || EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: DriverLinq throws a FormatException ("Cannot deserialize a 'Int32' from BsonType 'Null'") where main threw an
-            // InvalidOperationException; accepted as a break.
+            // main could not translate Max over a cross-collection navigation at all ("could not be translated"), so this is not a break. It
+            // now runs, and a nullable Max returns null for an empty navigation; the non-nullable form surfaces as a FormatException
+            // ("Cannot deserialize a 'Int32' from BsonType 'Null'") rather than EF's InvalidOperationException.
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_on_empty_sequence_throws(async));
             return;
         }
-#endif
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => base.Max_on_empty_sequence_throws(async));
 
@@ -4444,7 +4433,6 @@ Employees.{ "$match" : { "FirstName" : "Steven" } }
 
     public override async Task Throws_on_concurrent_query_list(bool async)
     {
-#if EF8 || EF9 || EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Concurrency detector tests broken EF-252
@@ -4464,7 +4452,6 @@ Employees.{ "$match" : { "FirstName" : "Steven" } }
 
             return;
         }
-#endif
 
         // See Throws_on_concurrent_query_first.
         await base.Throws_on_concurrent_query_list(async);
@@ -4676,14 +4663,12 @@ Orders.
 
     public override async Task Where_subquery_expression_same_parametername(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Navigations issue EF-216
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_subquery_expression_same_parametername(async));
             return;
         }
-#endif
 
         await base.Where_subquery_expression_same_parametername(async);
 

@@ -1696,7 +1696,6 @@ Customers.{ "$match" : { "_t" : { "$ne" : null } } }
 
     public override async Task GetType_on_non_hierarchy3(bool async)
     {
-#if EF8 || EF9 || EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Entity equality issue EF-202
@@ -1712,7 +1711,6 @@ Customers.{ "$match" : { "_t" : { "$ne" : null } } }
 
             return;
         }
-#endif
 
         await base.GetType_on_non_hierarchy3(async);
 
@@ -1724,7 +1722,6 @@ Customers.{ "$match" : { "_t" : { "$ne" : null } } }
 
     public override async Task GetType_on_non_hierarchy4(bool async)
     {
-#if EF8 || EF9 || EF10 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Entity equality issue EF-202
@@ -1740,7 +1737,6 @@ Customers.{ "$match" : { "_t" : { "$ne" : null } } }
 
             return;
         }
-#endif
 
         await base.GetType_on_non_hierarchy4(async);
 
@@ -2652,14 +2648,12 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "B", "C", "$_i
 
     public override async Task Where_Like_and_comparison(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: translation of Like issue EF-222
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_Like_and_comparison(async));
             return;
         }
-#endif
 
         await base.Where_Like_and_comparison(async);
 
@@ -2671,14 +2665,12 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "B", "C", "$_i
 
     public override async Task Where_Like_or_comparison(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: translation of Like issue EF-222
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_Like_or_comparison(async));
             return;
         }
-#endif
 
         await base.Where_Like_or_comparison(async);
 

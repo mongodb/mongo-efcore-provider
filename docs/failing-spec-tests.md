@@ -421,7 +421,9 @@ for gaps that had none: EF-501 (`Math.Log2`) and EF-502 (`Regex.IsMatch` with a 
 Differences from `main` that are not driver gaps, each noted in its test:
 - `Perform_identity_resolution_reuses_same_instances_across_joins`: `main` silently dropped the join's inner filter; the join is
   now refused (BREAKING-CHANGES.md, "A filtered join inner side is now honored").
-- `Max_on_empty_sequence_throws`: a `FormatException` where `main` threw `InvalidOperationException`; accepted as a break.
+- `Max_on_empty_sequence_throws`: `main` could not translate `Max` over a cross-collection navigation ("could not be translated"), so
+  this is not a break. It now runs: a nullable `Max` returns `null` for an empty navigation, and the non-nullable form surfaces as a
+  `FormatException` rather than EF's `InvalidOperationException`.
 
 ## Audit findings — tagging hygiene
 

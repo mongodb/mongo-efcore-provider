@@ -247,14 +247,12 @@ Orders.{ "$match" : { "_id" : -1 } }, { "$group" : { "_id" : null, "_min" : { "$
 
     public override async Task Min_no_data_nullable(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Max over empty nullables issue EF-227
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min_no_data_nullable(async));
             return;
         }
-#endif
 
         await base.Min_no_data_nullable(async);
 
@@ -266,14 +264,12 @@ Orders.{ "$match" : { "_id" : -1 } }, { "$group" : { "_id" : null, "_min" : { "$
 
     public override async Task Min_no_data_cast_to_nullable(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Max over empty nullables issue EF-227
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min_no_data_cast_to_nullable(async));
             return;
         }
-#endif
 
         await base.Min_no_data_cast_to_nullable(async);
 
@@ -304,14 +300,12 @@ Orders.{ "$match" : { "_id" : -1 } }, { "$group" : { "_id" : null, "_max" : { "$
 
     public override async Task Max_no_data_nullable(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Max over empty nullables issue EF-227
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_no_data_nullable(async));
             return;
         }
-#endif
 
         await base.Max_no_data_nullable(async);
 
@@ -323,14 +317,12 @@ Orders.{ "$match" : { "_id" : -1 } }, { "$group" : { "_id" : null, "_max" : { "$
 
     public override async Task Max_no_data_cast_to_nullable(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Max over empty nullables issue EF-227
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_no_data_cast_to_nullable(async));
             return;
         }
-#endif
 
         await base.Max_no_data_cast_to_nullable(async);
 
@@ -805,14 +797,12 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
     public override async Task Sum_on_float_column(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Truncation data loss issue EF-228
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sum_on_float_column(async));
             return;
         }
-#endif
 
         // Native $sum avoids the fallback's truncation (EF-228), so the result is correct.
         await base.Sum_on_float_column(async);
@@ -825,14 +815,12 @@ OrderDetails.{ "$match" : { "_id.ProductID" : { "$eq" : 1 } } }, { "$group" : { 
 
     public override async Task Sum_on_float_column_in_subquery(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Subquery selection EF-X001
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sum_on_float_column_in_subquery(async));
             return;
         }
-#endif
 
         // The aggregate over the navigation collection is a `$lookup` array reduction; the base test checks the rows.
         await base.Sum_on_float_column_in_subquery(async);
@@ -960,14 +948,12 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
     public override async Task Average_on_float_column(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Truncation data loss issue EF-228
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Average_on_float_column(async));
             return;
         }
-#endif
 
         // Native $avg avoids the fallback's truncation (EF-228), so the result is correct.
         await base.Average_on_float_column(async);

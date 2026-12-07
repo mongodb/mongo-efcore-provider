@@ -169,14 +169,12 @@ Orders.{ "$match" : { "OrderDate" : { "$lte" : { "$date" : "1998-05-04T00:00:00Z
 #if EF9
     public override async Task String_StartsWith_with_StringComparison_Ordinal(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: StartsWith/Contains/EndsWith Ordinal/OrdinalIgnoreCase issue EF-243
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_StartsWith_with_StringComparison_Ordinal(async));
             return;
         }
-#endif
 
         await base.String_StartsWith_with_StringComparison_Ordinal(async);
 
@@ -188,14 +186,12 @@ Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : 
 
     public override async Task String_StartsWith_with_StringComparison_OrdinalIgnoreCase(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: StartsWith/Contains/EndsWith Ordinal/OrdinalIgnoreCase issue EF-243
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_StartsWith_with_StringComparison_OrdinalIgnoreCase(async));
             return;
         }
-#endif
 
         await base.String_StartsWith_with_StringComparison_OrdinalIgnoreCase(async);
 
@@ -431,14 +427,12 @@ Customers.{ "$match" : { "$expr" : { "$gte" : [{ "$indexOfCP" : ["$CompanyName",
 
     public override async Task String_FirstOrDefault_MethodCall(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate String.FirstOrDefault and String.LastOrDefault issue EF-248
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_FirstOrDefault_MethodCall(async));
             return;
         }
-#endif
 
         await base.String_FirstOrDefault_MethodCall(async);
 
@@ -450,14 +444,12 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 
     public override async Task String_LastOrDefault_MethodCall(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate String.FirstOrDefault and String.LastOrDefault issue EF-248
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_LastOrDefault_MethodCall(async));
             return;
         }
-#endif
 
         await base.String_LastOrDefault_MethodCall(async);
 
@@ -524,14 +516,12 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
 #if EF9
     public override async Task String_Join_non_aggregate(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: String.Join issue EF-245
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_Join_non_aggregate(async));
             return;
         }
-#endif
 
         await base.String_Join_non_aggregate(async);
 
@@ -1314,14 +1304,12 @@ OrderDetails.{ "$match" : { "_id.OrderID" : 11077 } }, { "$match" : { "$expr" : 
 
     public override async Task Where_math_sign(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Sign mapping issue EF-239
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_sign(async));
             return;
         }
-#endif
 
         await base.Where_math_sign(async);
 
@@ -1333,14 +1321,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_math_min(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Min/Math.Max mapping issue EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_min(async));
             return;
         }
-#endif
 
         await base.Where_math_min(async);
 
@@ -1353,14 +1339,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 #if EF9
     public override async Task Where_math_min_nested(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Min/Math.Max mapping issue EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_min_nested(async));
             return;
         }
-#endif
 
         await base.Where_math_min_nested(async);
 
@@ -1372,14 +1356,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_math_min_nested_twice(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Min/Math.Max mapping issue EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_min_nested_twice(async));
             return;
         }
-#endif
 
         await base.Where_math_min_nested_twice(async);
 
@@ -1393,14 +1375,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_math_max(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Min/Math.Max mapping issue EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_max(async));
             return;
         }
-#endif
 
         await base.Where_math_max(async);
 
@@ -1413,14 +1393,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 #if EF9
     public override async Task Where_math_max_nested(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Min/Math.Max mapping issue EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_max_nested(async));
             return;
         }
-#endif
 
         await base.Where_math_max_nested(async);
 
@@ -1432,14 +1410,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_math_max_nested_twice(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Min/Math.Max mapping issue EF-238
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_max_nested_twice(async));
             return;
         }
-#endif
 
         await base.Where_math_max_nested_twice(async);
 
@@ -1453,14 +1429,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_math_degrees(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Double.RadiansToDegrees and Double.DegreesToRadians mapping issue EF-240
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_degrees(async));
             return;
         }
-#endif
 
         await base.Where_math_degrees(async);
 
@@ -1472,14 +1446,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_math_radians(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Double.RadiansToDegrees and Double.DegreesToRadians mapping issue EF-240
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_math_radians(async));
             return;
         }
-#endif
 
         await base.Where_math_radians(async);
 
@@ -1491,14 +1463,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_abs1(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_abs1(async));
             return;
         }
-#endif
 
         await base.Where_mathf_abs1(async);
 
@@ -1510,14 +1480,12 @@ Products.{ "$match" : { "$expr" : { "$gt" : [{ "$abs" : "$_id" }, 10.0] } } }
 
     public override async Task Where_mathf_ceiling1(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_ceiling1(async));
             return;
         }
-#endif
 
         await base.Where_mathf_ceiling1(async);
 
@@ -1541,14 +1509,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "UnitPrice" : { "$lt" : { "$numberDecima
 
     public override async Task Where_mathf_power(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_power(async));
             return;
         }
-#endif
 
         await base.Where_mathf_power(async);
 
@@ -1560,14 +1526,12 @@ OrderDetails.{ "$match" : { "$expr" : { "$gt" : [{ "$pow" : ["$Discount", 3.0] }
 
     public override async Task Where_mathf_square(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_square(async));
             return;
         }
-#endif
 
         await base.Where_mathf_square(async);
 
@@ -1591,14 +1555,12 @@ OrderDetails.{ "$match" : { "$expr" : { "$gt" : [{ "$pow" : ["$Discount", 2.0] }
 
     public override async Task Select_mathf_round(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Select_mathf_round(async));
             return;
         }
-#endif
 
         await base.Select_mathf_round(async);
 
@@ -1646,14 +1608,12 @@ OrderDetails.{ "$match" : { "$expr" : { "$gt" : [{ "$pow" : ["$Discount", 2.0] }
 
     public override async Task Where_mathf_exp(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_exp(async));
             return;
         }
-#endif
 
         await base.Where_mathf_exp(async);
 
@@ -1665,14 +1625,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_log10(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_log10(async));
             return;
         }
-#endif
 
         await base.Where_mathf_log10(async);
 
@@ -1684,14 +1642,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 }, "Disc
 
     public override async Task Where_mathf_log(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_log(async));
             return;
         }
-#endif
 
         await base.Where_mathf_log(async);
 
@@ -1703,14 +1659,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 }, "Disc
 
     public override async Task Where_mathf_log_new_base(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_log_new_base(async));
             return;
         }
-#endif
 
         await base.Where_mathf_log_new_base(async);
 
@@ -1729,14 +1683,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 }, "Disc
 
     public override async Task Where_mathf_sqrt(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_sqrt(async));
             return;
         }
-#endif
 
         await base.Where_mathf_sqrt(async);
 
@@ -1748,14 +1700,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_acos(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_acos(async));
             return;
         }
-#endif
 
         await base.Where_mathf_acos(async);
 
@@ -1767,14 +1717,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_asin(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_asin(async));
             return;
         }
-#endif
 
         await base.Where_mathf_asin(async);
 
@@ -1786,14 +1734,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_atan(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_atan(async));
             return;
         }
-#endif
 
         await base.Where_mathf_atan(async);
 
@@ -1805,14 +1751,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_atan2(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_atan2(async));
             return;
         }
-#endif
 
         await base.Where_mathf_atan2(async);
 
@@ -1824,14 +1768,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_cos(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_cos(async));
             return;
         }
-#endif
 
         await base.Where_mathf_cos(async);
 
@@ -1843,14 +1785,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_sin(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_sin(async));
             return;
         }
-#endif
 
         await base.Where_mathf_sin(async);
 
@@ -1862,14 +1802,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_tan(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_tan(async));
             return;
         }
-#endif
 
         await base.Where_mathf_tan(async);
 
@@ -1881,14 +1819,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_sign(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_sign(async));
             return;
         }
-#endif
 
         await base.Where_mathf_sign(async);
 
@@ -1900,14 +1836,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_degrees(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_degrees(async));
             return;
         }
-#endif
 
         await base.Where_mathf_degrees(async);
 
@@ -1919,14 +1853,12 @@ OrderDetails.{ "$match" : { "$and" : [{ "_id.OrderID" : { "$eq" : 11077 } }, { "
 
     public override async Task Where_mathf_radians(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: MathF mapping issue EF-237
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Where_mathf_radians(async));
             return;
         }
-#endif
 
         await base.Where_mathf_radians(async);
 
@@ -2296,14 +2228,12 @@ Customers.{ "$match" : { "_id" : { "$in" : [null, { "$regularExpression" : { "pa
 
     public override async Task TrimStart_without_arguments_in_predicate(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate string.Trim methods issue EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimStart_without_arguments_in_predicate(async));
             return;
         }
-#endif
 
         await base.TrimStart_without_arguments_in_predicate(async);
 
@@ -2315,14 +2245,12 @@ Customers.{ "$match" : { "_id" : { "$in" : [null, { "$regularExpression" : { "pa
 
     public override async Task TrimStart_with_char_argument_in_predicate(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate string.Trim methods issue EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimStart_with_char_argument_in_predicate(async));
             return;
         }
-#endif
 
         await base.TrimStart_with_char_argument_in_predicate(async);
 
@@ -2344,14 +2272,12 @@ Customers.{ "$match" : { "ContactTitle" : { "$regularExpression" : { "pattern" :
 
     public override async Task TrimEnd_without_arguments_in_predicate(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate string.Trim methods issue EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimEnd_without_arguments_in_predicate(async));
             return;
         }
-#endif
 
         await base.TrimEnd_without_arguments_in_predicate(async);
 
@@ -2363,14 +2289,12 @@ Customers.{ "$match" : { "ContactTitle" : { "$regularExpression" : { "pattern" :
 
     public override async Task TrimEnd_with_char_argument_in_predicate(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate string.Trim methods issue EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimEnd_with_char_argument_in_predicate(async));
             return;
         }
-#endif
 
         await base.TrimEnd_with_char_argument_in_predicate(async);
 
@@ -2402,14 +2326,12 @@ Customers.{ "$match" : { "ContactTitle" : { "$regularExpression" : { "pattern" :
 
     public override async Task Trim_with_char_argument_in_predicate(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate string.Trim methods issue EF-241
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Trim_with_char_argument_in_predicate(async));
             return;
         }
-#endif
 
         await base.Trim_with_char_argument_in_predicate(async);
 
@@ -2545,14 +2467,12 @@ Orders.{ "$match" : { "_id" : { "$lt" : 10250 } } }, { "$project" : { "_id" : 0,
 
     public override async Task Regex_IsMatch_MethodCall_constant_input(bool async)
     {
-#if EF8 || EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Regex with non-constant pattern issue EF-247
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Regex_IsMatch_MethodCall_constant_input(async));
             return;
         }
-#endif
 
         await base.Regex_IsMatch_MethodCall_constant_input(async);
 
@@ -2627,14 +2547,12 @@ Customers.{ "$project" : { "_id" : "$_id", "Value" : { "$not" : { "$gte" : [{ "$
 
     public override async Task String_Contains_with_StringComparison_Ordinal(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: StartsWith/Contains/EndsWith Ordinal/OrdinalIgnoreCase issue EF-243
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_Contains_with_StringComparison_Ordinal(async));
             return;
         }
-#endif
 
         await base.String_Contains_with_StringComparison_Ordinal(async);
 
@@ -2646,14 +2564,12 @@ Customers.{ "$match" : { "ContactName" : { "$regularExpression" : { "pattern" : 
 
     public override async Task String_Contains_with_StringComparison_OrdinalIgnoreCase(bool async)
     {
-#if EF9
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: StartsWith/Contains/EndsWith Ordinal/OrdinalIgnoreCase issue EF-243
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_Contains_with_StringComparison_OrdinalIgnoreCase(async));
             return;
         }
-#endif
 
         await base.String_Contains_with_StringComparison_OrdinalIgnoreCase(async);
 

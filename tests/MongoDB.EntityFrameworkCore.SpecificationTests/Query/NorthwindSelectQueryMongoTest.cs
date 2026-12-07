@@ -140,14 +140,12 @@ Orders.{ "$project" : { "_v" : { "$cond" : { "if" : { "$ne" : [{ "$mod" : ["$_id
 
     public override async Task Projection_when_arithmetic_expression_precedence(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Truncation resulted in data loss EF-X004
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Projection_when_arithmetic_expression_precedence(async));
             return;
         }
-#endif
 
         // Integer division must wrap $divide in $trunc; a raw double fails to deserialize into the int property.
         await base.Projection_when_arithmetic_expression_precedence(async);
@@ -245,14 +243,12 @@ Employees.{ "$match" : { "_id" : 1 } }, { "$project" : { "_v" : ["$_id", "$Repor
 
     public override async Task Select_bool_closure_with_order_parameter_with_cast_to_nullable(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Unknown reasons EF-X009
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Select_bool_closure_with_order_parameter_with_cast_to_nullable(async));
             return;
         }
-#endif
 
         // The bare constant/parameter leaf needs a $literal wrap; a naked boolean projection value is a server
         // error.
@@ -412,14 +408,12 @@ Customers.{ "$match" : { "City" : "London" } }, { "$project" : { "_v" : "$City",
 
     public override async Task Select_nested_collection_multi_level2(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Subquery selection EF-X001
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Select_nested_collection_multi_level2(async));
             return;
         }
-#endif
 
         await base.Select_nested_collection_multi_level2(async);
 
@@ -1029,14 +1023,12 @@ Orders.{ "$project" : { "One" : "$CustomerID", "Two" : { "$cond" : { "if" : { "$
 
     public override async Task SelectMany_without_result_selector_naked_collection_navigation(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Subquery selection EF-X001
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.SelectMany_without_result_selector_naked_collection_navigation(async));
             return;
         }
-#endif
 
         // A bare reference SelectMany goes native ($lookup + inner $unwind + $replaceRoot) because Order has
         // no eager-loaded navigations in this fixture (IsWholeElementRepresentable).
@@ -1114,14 +1106,12 @@ Orders.{ "$project" : { "One" : "$CustomerID", "Two" : { "$cond" : { "if" : { "$
 
     public override async Task FirstOrDefault_over_empty_collection_of_value_type_returns_correct_results(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Subquery selection EF-X001
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.FirstOrDefault_over_empty_collection_of_value_type_returns_correct_results(async));
             return;
         }
-#endif
 
         // Must go native end to end: the correlated-reducer projection leaf has no driver-LINQ oracle, so the
         // Equals(...) Where clause has to translate natively too.
@@ -1267,14 +1257,12 @@ Orders.{ "$match" : { "_id" : 10250 } }, { "$project" : { "_v" : { "$divide" : [
 
     public override async Task ToList_Count_in_projection_works(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: mixed entity-and-count projection (new { c, c.Orders.ToList().Count() }) is the mixed path
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.ToList_Count_in_projection_works(async));
             return;
         }
-#endif
 
         // Mixed entity-and-count projection: the root entity emits as {"c": "$$ROOT"} beside the
         // $lookup-backed count.
@@ -1388,14 +1376,12 @@ Orders.{ "$project" : { "_v" : { "$ifNull" : ["$EmployeeID", 0] }, "_id" : 0 } }
 
     public override async Task Reverse_after_multiple_orderbys(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Reverse not supported CSHARP-5836
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Reverse_after_multiple_orderbys(async));
             return;
         }
-#endif
 
         // Reverse over an explicit trailing sort is native (flips the sort); the driver doesn't support Reverse.
         await base.Reverse_after_multiple_orderbys(async);
@@ -1408,14 +1394,12 @@ Employees.{ "$sort" : { "_id" : 1 } }, { "$project" : { "_id" : "$_id" } }
 
     public override async Task Reverse_after_orderby_thenby(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Reverse not supported CSHARP-5836
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Reverse_after_orderby_thenby(async));
             return;
         }
-#endif
 
         // Reverse over an explicit trailing sort is native (flips the sort); the driver doesn't support Reverse.
         await base.Reverse_after_orderby_thenby(async);
@@ -1428,14 +1412,12 @@ Employees.{ "$sort" : { "_id" : -1, "City" : 1 } }, { "$project" : { "_id" : "$_
 
     public override async Task Reverse_in_subquery_via_pushdown(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Reverse not supported CSHARP-5836
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Reverse_in_subquery_via_pushdown(async));
             return;
         }
-#endif
 
         // Native whole-entity Distinct() keeps the chain off the driver pushdown, which rejects Reverse.
         await base.Reverse_in_subquery_via_pushdown(async);

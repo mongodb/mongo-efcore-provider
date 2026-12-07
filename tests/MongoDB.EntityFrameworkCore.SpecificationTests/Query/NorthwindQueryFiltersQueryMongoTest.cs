@@ -182,14 +182,12 @@ Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : 
 
     public override async Task Entity_Equality(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Entity equality issue EF-202; on EF10 the query filter on the $lookup target
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Entity_Equality(async));
             return;
         }
-#endif
 
         // On EF10 the query filter on the $lookup target makes the join inner a filtered scan, which the native
         // pipeline carries in the $lookup sub-pipeline; the base test checks the rows.

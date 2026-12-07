@@ -502,14 +502,12 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 #if EF11
     public override async Task Sign_decimal()
     {
-#if EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Sign is not translated EF-239
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sign_decimal());
             return;
         }
-#endif
 
         await base.Sign_decimal();
 
@@ -525,14 +523,12 @@ BasicTypesEntities.{ "$project" : { "_id" : 0, "_document" : "$$ROOT", "_key1" :
 
     public override async Task Sign_int()
     {
-#if EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Math.Sign is not translated EF-239
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sign_int());
             return;
         }
-#endif
 
         await base.Sign_int();
 

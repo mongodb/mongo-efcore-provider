@@ -425,14 +425,12 @@ Customers.{ "$match" : { "_id" : { "$regularExpression" : { "pattern" : "^F", "o
 
     public override async Task GroupJoin_DefaultIfEmpty2(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: GroupJoin shape not translated on EF8/EF9 EF-X016; on EF10 the flattened
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.GroupJoin_DefaultIfEmpty2(async));
             return;
         }
-#endif
 
         // The filtered inner side is carried in the $lookup sub-pipeline; the base test checks the rows.
         await base.GroupJoin_DefaultIfEmpty2(async);
@@ -509,14 +507,12 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
     public override async Task GroupJoin_SelectMany_subquery_with_filter(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Join/GroupJoin inner sub-query (filtered/ordered) not supported EF-X022
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.GroupJoin_SelectMany_subquery_with_filter(async));
             return;
         }
-#endif
 
         // The filtered inner side is carried in the $lookup sub-pipeline; the base test checks the rows.
         await base.GroupJoin_SelectMany_subquery_with_filter(async);
@@ -538,14 +534,12 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
 
     public override async Task GroupJoin_SelectMany_subquery_with_filter_and_DefaultIfEmpty(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Subquery selection EF-X001; on EF10 the join inner is a filtered sub-query EF-X022
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.GroupJoin_SelectMany_subquery_with_filter_and_DefaultIfEmpty(async));
             return;
         }
-#endif
 
         // The filtered inner side is carried in the $lookup sub-pipeline; the base test checks the rows.
         await base.GroupJoin_SelectMany_subquery_with_filter_and_DefaultIfEmpty(async);

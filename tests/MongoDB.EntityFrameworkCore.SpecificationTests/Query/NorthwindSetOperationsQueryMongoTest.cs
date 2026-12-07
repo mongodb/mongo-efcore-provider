@@ -49,14 +49,12 @@ public class NorthwindSetOperationsQueryMongoTest : NorthwindSetOperationsQueryT
 
     public override async Task Intersect_non_entity(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Subquery selection EF-X001
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Intersect_non_entity(async));
             return;
         }
-#endif
 
         await base.Intersect_non_entity(async);
 
@@ -74,14 +72,12 @@ public class NorthwindSetOperationsQueryMongoTest : NorthwindSetOperationsQueryT
 
     public override async Task Intersect(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Subquery selection EF-X001
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Intersect(async));
             return;
         }
-#endif
 
         await base.Intersect(async);
 
@@ -113,14 +109,12 @@ Customers.{ "$match" : { "City" : "Berlin" } }, { "$unionWith" : { "coll" : "Cus
 
     public override async Task Except(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Cross-document navigation access issue EF-216
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Except(async));
             return;
         }
-#endif
 
         await base.Except(async);
 
@@ -735,14 +729,12 @@ Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "forei
 
     public override async Task Except_non_entity(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Cross-document navigation access issue EF-216
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Except_non_entity(async));
             return;
         }
-#endif
 
         await base.Except_non_entity(async);
 
@@ -754,14 +746,12 @@ Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "forei
 
     public override async Task Except_simple_followed_by_projecting_constant(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Cross-document navigation access issue EF-216
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Except_simple_followed_by_projecting_constant(async));
             return;
         }
-#endif
 
         // A constant projected after the combine is safe (unlike a constant leaf in an operand, see
         // HasShaperUnsafeConstantLeaf): it is the same for every row whichever operand contributed it.

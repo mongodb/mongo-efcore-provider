@@ -104,6 +104,24 @@ Querying a derived type returning only that type is what EF Core means by it, an
 
 A query that relied on reading sibling documents through the derived set must query the base type (`Set<Animal>()`) instead.
 
+### `EndsWith` with a constant no longer matches a value that ends in a newline
+
+#### Old behavior
+
+`Where(x => x.Text.EndsWith(".pdf"))` matched a document whose `Text` was `"a.pdf\n"`, a value that ends in a newline after the term, as well as `"a.pdf"`. The query was rendered by the driver's LINQ provider as an end-anchored regular expression whose anchor also matches before a final newline.
+
+#### New behavior
+
+The term is matched as an exact suffix, so only values that really end with it match: `"a.pdf\n"` no longer does. Overloads that threw before now work: `EndsWith(term, StringComparison.Ordinal)` and `EndsWith(term, StringComparison.OrdinalIgnoreCase)` previously threw `ExpressionNotSupportedException`, and a term containing a NUL character previously threw `ArgumentException`.
+
+#### Why
+
+A suffix test that also matches a value with extra trailing characters answered a different question from the one the query asked.
+
+#### Mitigations
+
+If stored values can carry a trailing newline and the old match was intended, normalize them, or match the newline explicitly: `x.Text.EndsWith(".pdf") || x.Text.EndsWith(".pdf\n")`.
+
 ### A join with a filtered inner side now throws instead of returning unfiltered rows
 
 #### Old behavior

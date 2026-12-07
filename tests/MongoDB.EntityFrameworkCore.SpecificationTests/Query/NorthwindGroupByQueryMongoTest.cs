@@ -2024,14 +2024,12 @@ Orders.{ "$group" : { "_id" : "$CustomerID", "__agg0" : { "$sum" : 1 }, "__agg1"
 
     public override async Task GroupBy_nominal_type_count(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: GroupBy issue EF-149
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.GroupBy_nominal_type_count(async));
             return;
         }
-#endif
 
         await base.GroupBy_nominal_type_count(async);
 
@@ -2093,14 +2091,12 @@ OrderDetails.{ "$project" : { "_outer" : "$$ROOT", "_id" : 0 } }, { "$lookup" : 
 
     public override async Task GroupBy_with_group_key_access_thru_nested_navigation(bool async)
     {
-#if EF10 || EF8 || EF9 || EF11
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: GroupBy issue EF-149
             await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.GroupBy_with_group_key_access_thru_nested_navigation(async));
             return;
         }
-#endif
 
         await base.GroupBy_with_group_key_access_thru_nested_navigation(async);
 
