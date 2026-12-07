@@ -706,6 +706,144 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         Assert.Equal(Names(strict.Entities.Where(e => e.Owned.When == localAsUtc)), Names(lenient.Entities.Where(e => e.Owned.When == local)));
     }
 
+    // One CLR type owned in two places, configured differently: the value's treatment (the Local exemption and the property
+    // named in the message) must come from the ownership the query goes through, not from the first owned entity type found
+    // with that CLR type.
+
+    private class Item : BaseIdEntity
+    {
+        public string Name { get; set; } = "";
+        public SharedSlot Owned { get; set; } = new();
+        public List<SharedSlot> Slots { get; set; } = [];
+    }
+
+    private class SharedSlot
+    {
+        public DateTime When { get; set; }
+    }
+
+    // localSlots: Slots.When is Local-kind and Owned.When is not; otherwise the other way round. ownsManyFirst: the order in
+    // which the two ownerships are configured.
+    private static Action<ModelBuilder> ConfigureItem(bool localSlots, bool ownsManyFirst)
+        => mb => mb.Entity<Item>(b =>
+        {
+            if (ownsManyFirst)
+            {
+                OwnsSlots();
+            }
+
+            b.OwnsOne(i => i.Owned, o =>
+            {
+                if (!localSlots)
+                {
+                    o.Property(s => s.When).HasDateTimeKind(DateTimeKind.Local);
+                }
+            });
+
+            if (!ownsManyFirst)
+            {
+                OwnsSlots();
+            }
+
+            void OwnsSlots()
+                => b.OwnsMany(i => i.Slots, o =>
+                {
+                    if (localSlots)
+                    {
+                        o.Property(s => s.When).HasDateTimeKind(DateTimeKind.Local);
+                    }
+                });
+        });
+
+    // Row "a" holds the base value and row "b" a day later, in both ownerships: Local values for the Local-kind one, Utc for
+    // the other.
+    private IMongoCollection<Item> SeedItems(bool localSlots, bool ownsManyFirst, object? variant, [CallerMemberName] string? name = null)
+    {
+        var collection = Database.CreateCollection<Item>(name, [localSlots, ownsManyFirst, variant]);
+        using var db = SingleEntityDbContext.Create(collection, ConfigureItem(localSlots, ownsManyFirst));
+        Add("a", 0);
+        Add("b", 1);
+        db.SaveChanges();
+        return collection;
+
+        void Add(string n, int days)
+        {
+            var owned = (localSlots ? Utc : Local).AddDays(days);
+            var slot = (localSlots ? Local : Utc).AddDays(days);
+            db.Entities.Add(new Item {Name = n, Owned = new SharedSlot {When = owned}, Slots = [new SharedSlot {When = slot}]});
+        }
+    }
+
+    private static SingleEntityDbContext<Item> ItemContext(
+        IMongoCollection<Item> collection, bool localSlots, bool ownsManyFirst, bool allowNonUtc)
+        => SingleEntityDbContext.Create(
+            collection, ConfigureItem(localSlots, ownsManyFirst), optionsBuilderAction: allowNonUtc ? AllowNonUtc(collection) : null);
+
+    private static string[] Names(IQueryable<Item> query)
+        => query.Select(e => e.Name).AsEnumerable().Order().ToArray();
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Shared_owned_type_takes_the_Local_exemption_from_the_ownership_the_query_navigates(bool localSlots, bool ownsManyFirst)
+    {
+        var collection = SeedItems(localSlots, ownsManyFirst, variant: null);
+        using var db = ItemContext(collection, localSlots, ownsManyFirst, allowNonUtc: false);
+        var local = Local;
+        var locals = new List<DateTime> {Local};
+        var localSlot = new SharedSlot {When = Local};
+
+        if (localSlots)
+        {
+            Assert.Equal(["b"], Names(db.Entities.Where(i => i.Slots.Any(s => s.When > local))));
+            Assert.Equal(["a", "b"], Names(db.Entities.Where(i => i.Slots.Any(s => s.When < DateTime.Now))));
+            Assert.Equal(["a"], Names(db.Entities.Where(i => i.Slots.Select(s => s.When).Contains(local))));
+            Assert.Equal(["a"], Names(db.Entities.Where(i => i.Slots.Any(s => locals.Contains(s.When)))));
+            Assert.Equal(["a"], Names(db.Entities.Where(i => i.Slots.Contains(localSlot))));
+            AssertRejected(() => db.Entities.Where(i => i.Owned.When == local).ToList(), "'Item.Owned#SharedSlot.When'");
+            AssertRejected(() => db.Entities.Where(i => i.Owned.When < DateTime.Now).ToList(), "'Item.Owned#SharedSlot.When'");
+        }
+        else
+        {
+            const string slots = "'Item.Slots#SharedSlot.When'";
+            AssertRejected(() => db.Entities.Where(i => i.Slots.Any(s => s.When > local)).ToList(), slots);
+            AssertRejected(() => db.Entities.Where(i => i.Slots.Any(s => s.When < DateTime.Now)).ToList(), slots);
+            AssertRejected(() => db.Entities.Where(i => i.Slots.Select(s => s.When).Contains(local)).ToList(), slots);
+            AssertRejected(() => db.Entities.Where(i => i.Slots.Any(s => locals.Contains(s.When))).ToList(), slots);
+            AssertRejected(() => db.Entities.Where(i => i.Slots.Contains(localSlot)).ToList(), slots);
+            Assert.Equal(["a"], Names(db.Entities.Where(i => i.Owned.When == local)));
+            Assert.Equal(["a", "b"], Names(db.Entities.Where(i => i.Owned.When < DateTime.Now)));
+        }
+
+        // Utc values are accepted for both ownerships, whatever their kind configuration.
+        var ownedUtc = localSlots ? Utc : Local.ToUniversalTime();
+        var slotUtc = localSlots ? Local.ToUniversalTime() : Utc;
+        Assert.Equal(["a"], Names(db.Entities.Where(i => i.Owned.When == ownedUtc)));
+        Assert.Equal(["b"], Names(db.Entities.Where(i => i.Slots.Any(s => s.When > slotUtc))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Opt_out_accepts_Local_values_compared_with_either_ownership_of_a_shared_owned_type(bool localSlots)
+    {
+        var collection = SeedItems(localSlots, ownsManyFirst: false, variant: "opt-out");
+        using var lenient = ItemContext(collection, localSlots, ownsManyFirst: false, allowNonUtc: true);
+        using var strict = ItemContext(collection, localSlots, ownsManyFirst: false, allowNonUtc: false);
+        var local = Local;
+        var localAsUtc = Local.ToUniversalTime();
+
+        Assert.Equal(
+            Names(strict.Entities.Where(i => i.Slots.Any(s => s.When > localAsUtc))),
+            Names(lenient.Entities.Where(i => i.Slots.Any(s => s.When > local))));
+        Assert.Equal(
+            Names(strict.Entities.Where(i => i.Owned.When == localAsUtc)),
+            Names(lenient.Entities.Where(i => i.Owned.When == local)));
+        Assert.Equal(["a", "b"], Names(lenient.Entities.Where(i => i.Slots.Any(s => s.When < DateTime.Now))));
+    }
+
     private class ConvertedEvent : BaseIdEntity
     {
         public string Name { get; set; } = "";

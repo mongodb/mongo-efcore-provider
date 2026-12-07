@@ -58,7 +58,19 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     // The value nodes (see GetDateTimeValueNode) of the comparison being visited, and the property each is compared
     // with. Keyed by reference and popped after the comparison, because EF reuses one parameter node wherever the same
     // captured variable appears.
-    private readonly Dictionary<Expression, IReadOnlyProperty> _dateTimeValueContexts = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, ComparedProperty> _dateTimeValueContexts = new(ReferenceEqualityComparer.Instance);
+
+    // The parameter of each lambda passed to a sequence method visited so far, and the sequence it ranges over, so that the
+    // entity type a parameter stands for can be found from the navigation the query goes through: one CLR type may be owned
+    // in several places, each configured differently.
+    private readonly Dictionary<ParameterExpression, Expression> _lambdaParameterSources = new();
+
+    /// <summary>
+    /// The property a value is compared with. <see cref="Named"/> is <see langword="false"/> when the property stands for every
+    /// entity type sharing its CLR type, because which one the query reads could not be found; they are then all configured
+    /// alike, and the message names none of them.
+    /// </summary>
+    private readonly record struct ComparedProperty(IReadOnlyProperty Property, bool Named);
 
     // Values compared with DateTimeOffset.DateTime/.Date: an Unspecified value there is taken as the same wall-clock value,
     // with no time zone conversion (EF-473, see AsUtcWallClockConstant), so only Local needs rejecting.
@@ -81,7 +93,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             return visit();
         }
 
-        List<(Expression Value, IReadOnlyProperty? Previous)>? pushed = null;
+        List<(Expression Value, ComparedProperty? Previous)>? pushed = null;
         Push(first, second);
         Push(second, first);
 
@@ -96,13 +108,13 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
                 for (var i = pushed.Count - 1; i >= 0; i--)
                 {
                     var (value, previous) = pushed[i];
-                    if (previous == null)
+                    if (previous is not { } previousProperty)
                     {
                         _dateTimeValueContexts.Remove(value);
                     }
                     else
                     {
-                        _dateTimeValueContexts[value] = previous;
+                        _dateTimeValueContexts[value] = previousProperty;
                     }
                 }
             }
@@ -118,7 +130,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             }
 
             pushed ??= new(2);
-            pushed.Add((value, _dateTimeValueContexts.GetValueOrDefault(value)));
+            pushed.Add((value, _dateTimeValueContexts.TryGetValue(value, out var previous) ? previous : null));
             _dateTimeValueContexts[value] = property;
         }
     }
@@ -175,6 +187,11 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             || !ValidatesDateTimes)
         {
             return VisitCore(expression);
+        }
+
+        if (expression is MethodCallExpression call)
+        {
+            RecordLambdaParameterSources(call);
         }
 
         if (IsDriverEvaluatedDateTimeValue(expression))
@@ -403,8 +420,9 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// <summary>
     /// The <see cref="DateTime"/> property that <paramref name="operand"/> reads (a member access, including owned, or an
     /// <c>EF.Property</c> call, including shadow; possibly converted or through <c>Nullable.Value</c>), or <see langword="null"/>.
+    /// The property's entity type is the one the query navigates to (see <see cref="FindNavigatedEntityType"/>).
     /// </summary>
-    private IReadOnlyProperty? FindComparedDateTimeProperty(Expression operand)
+    private ComparedProperty? FindComparedDateTimeProperty(Expression operand)
     {
         operand = operand.RemoveConvert();
         if (operand is MemberExpression { Member.Name: nameof(Nullable<DateTime>.Value), Expression: { } nullable }
@@ -413,17 +431,184 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             operand = nullable.RemoveConvert();
         }
 
-        var property = operand switch
+        var (source, name) = operand switch
         {
             MethodCallExpression call
-                when call.Method.IsEFPropertyMethod() && call.Arguments[1] is ConstantExpression { Value: string name }
-                => FindEntityType(call.Arguments[0].Type)?.FindProperty(name),
-            MemberExpression { Expression: { } source } member
-                => FindEntityType(source.Type)?.FindProperty(member.Member.Name),
-            _ => null
+                when call.Method.IsEFPropertyMethod() && call.Arguments[1] is ConstantExpression { Value: string propertyName }
+                => (call.Arguments[0], propertyName),
+            MemberExpression { Expression: { } memberSource } member => (memberSource, member.Member.Name),
+            _ => (null, null)
         };
 
-        return property?.ClrType.UnwrapNullableType() == typeof(DateTime) ? property : null;
+        if (source == null || name == null)
+        {
+            return null;
+        }
+
+        if (FindNavigatedEntityType(source) is { } entityType)
+        {
+            return entityType.FindProperty(name) is { } property && IsDateTimeProperty(property)
+                ? new ComparedProperty(property, Named: true)
+                : null;
+        }
+
+        // Several entity types share the CLR type (an owned type owned in several places) and which one the query reads could
+        // not be found: the property gets their treatment only if they are all configured alike, and is not named.
+        ComparedProperty? shared = null;
+        foreach (var candidate in _queryContext.Context.Model.GetEntityTypes())
+        {
+            if (candidate.ClrType != source.Type
+                || candidate.FindProperty(name) is not { } property
+                || !IsDateTimeProperty(property))
+            {
+                continue;
+            }
+
+            if (shared is not { } first)
+            {
+                shared = new ComparedProperty(property, Named: false);
+            }
+            else if (first.Property.GetDateTimeKind() != property.GetDateTimeKind()
+                     || !ReferenceEquals(first.Property.FindTypeMapping()?.Converter, property.FindTypeMapping()?.Converter))
+            {
+                return null;
+            }
+        }
+
+        return shared;
+
+        static bool IsDateTimeProperty(IReadOnlyProperty property)
+            => property.ClrType.UnwrapNullableType() == typeof(DateTime);
+    }
+
+    /// <summary>
+    /// Records, for each lambda argument of <paramref name="call"/> whose first parameter ranges over the call's source sequence
+    /// (as in <c>Where</c>, <c>Any</c> or <c>Select</c>), that the parameter stands for the elements of that sequence; and the
+    /// same for the calls its source is built from, because a call can be rewritten before its source is visited (a
+    /// <c>Select(...).Contains(...)</c> becomes an <c>Any</c> that reuses the <c>Select</c> lambda's parameter).
+    /// </summary>
+    private void RecordLambdaParameterSources(MethodCallExpression call)
+    {
+        for (MethodCallExpression? current = call; current != null; current = current.Arguments[0] as MethodCallExpression)
+        {
+            if (current.Object != null
+                || current.Arguments.Count < 2
+                || current.Arguments[0].Type.TryGetItemType() is not { } elementType)
+            {
+                return;
+            }
+
+            for (var i = 1; i < current.Arguments.Count; i++)
+            {
+                var argument = current.Arguments[i];
+                var lambda = argument is UnaryExpression { NodeType: ExpressionType.Quote, Operand: LambdaExpression quoted }
+                    ? quoted
+                    : argument as LambdaExpression;
+                if (lambda is { Parameters: [var parameter, ..] } && parameter.Type == elementType)
+                {
+                    _lambdaParameterSources[parameter] = current.Arguments[0];
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The entity type that <paramref name="expression"/> evaluates to: the one entity type with its CLR type, or, when several
+    /// share it (an owned type owned in several places), the one found by following the navigations the expression goes
+    /// through back to the query root; <see langword="null"/> if there is none or it cannot be found.
+    /// </summary>
+    private IReadOnlyEntityType? FindNavigatedEntityType(Expression expression)
+    {
+        if (FindOnlyEntityType(expression.Type, out var ambiguous) is { } only)
+        {
+            return only;
+        }
+
+        var unconverted = expression.RemoveConvert();
+        if (!ambiguous || unconverted.Type != expression.Type)
+        {
+            return null;
+        }
+
+        return unconverted switch
+        {
+            EntityQueryRootExpression root => root.EntityType,
+            ParameterExpression parameter when _lambdaParameterSources.TryGetValue(parameter, out var sequence)
+                => FindSequenceElementEntityType(sequence),
+            MemberExpression { Expression: { } owner } member => FindNavigationTarget(owner, member.Member.Name),
+            MethodCallExpression call
+                when call.Method.IsEFPropertyMethod() && call.Arguments[1] is ConstantExpression { Value: string name }
+                => FindNavigationTarget(call.Arguments[0], name),
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// The entity type of the elements of <paramref name="sequence"/>, found as for <see cref="FindNavigatedEntityType"/>.
+    /// </summary>
+    private IReadOnlyEntityType? FindSequenceElementEntityType(Expression sequence)
+    {
+        sequence = sequence.RemoveConvert();
+        if (sequence.Type.TryGetItemType() is not { } elementType)
+        {
+            return null;
+        }
+
+        if (FindOnlyEntityType(elementType, out var ambiguous) is { } only)
+        {
+            return only;
+        }
+
+        if (!ambiguous)
+        {
+            return null;
+        }
+
+        return sequence switch
+        {
+            EntityQueryRootExpression root => root.EntityType,
+            MaterializeCollectionNavigationExpression materialize => materialize.Navigation.TargetEntityType,
+            MemberExpression { Expression: { } owner } member => FindNavigationTarget(owner, member.Member.Name),
+            MethodCallExpression call
+                when call.Method.IsEFPropertyMethod() && call.Arguments[1] is ConstantExpression { Value: string name }
+                => FindNavigationTarget(call.Arguments[0], name),
+            // An operator that keeps the elements of its source, such as Where, OrderBy, Skip or AsQueryable.
+            MethodCallExpression { Object: null, Arguments: [var source, ..] } call
+                when (call.Method.DeclaringType == typeof(Enumerable) || call.Method.DeclaringType == typeof(Queryable))
+                     && source.Type.TryGetItemType() == elementType
+                => FindSequenceElementEntityType(source),
+            _ => null
+        };
+    }
+
+    private IReadOnlyEntityType? FindNavigationTarget(Expression owner, string navigationName)
+        => FindNavigatedEntityType(owner)?.FindNavigation(navigationName)?.TargetEntityType;
+
+    /// <summary>
+    /// The entity type whose CLR type is <paramref name="clrType"/> if there is exactly one; <paramref name="ambiguous"/> says
+    /// whether there are several.
+    /// </summary>
+    private IReadOnlyEntityType? FindOnlyEntityType(Type clrType, out bool ambiguous)
+    {
+        IReadOnlyEntityType? found = null;
+        foreach (var entityType in _queryContext.Context.Model.GetEntityTypes())
+        {
+            if (entityType.ClrType != clrType)
+            {
+                continue;
+            }
+
+            if (found != null)
+            {
+                ambiguous = true;
+                return null;
+            }
+
+            found = entityType;
+        }
+
+        ambiguous = false;
+        return found;
     }
 
     /// <summary>
@@ -471,13 +656,14 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             return;
         }
 
-        if (!_dateTimeValueContexts.TryGetValue(node, out var property))
+        if (!_dateTimeValueContexts.TryGetValue(node, out var compared))
         {
             UtcDateTimeSerializer.Validate(value, allowLocal: false, propertyName: null);
             return;
         }
 
-        var propertyName = UtcDateTimeSerializer.GetPropertyName(property);
+        var property = compared.Property;
+        var propertyName = compared.Named ? UtcDateTimeSerializer.GetPropertyName(property) : null;
         if (property.FindTypeMapping()?.Converter is { } converter)
         {
             // As for a write: the driver serializes the converted value, which is only checked when it is a DateTime, and
