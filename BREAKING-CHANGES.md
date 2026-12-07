@@ -104,7 +104,7 @@ Querying a derived type returning only that type is what EF Core means by it, an
 
 A query that relied on reading sibling documents through the derived set must query the base type (`Set<Animal>()`) instead.
 
-### A filtered join inner side is now honored, and `MongoQueryProvider.DriverLinq` refuses it
+### A join with a filtered inner side now throws instead of returning unfiltered rows
 
 #### Old behavior
 
@@ -120,17 +120,17 @@ returned every order of each matching customer, including those with `OrderID >=
 
 #### New behavior
 
-The filter on the inner source is applied inside the join's `$lookup`, so only the filtered rows are joined, with or without an `Include`. Left joins keep the outer row with a `null` inner when no inner row passes the filter. A parameter in the filter is read on each execution.
+The default query provider, `MongoQueryProvider.DriverLinq`, cannot honor a filter on a join's inner source, so it now throws an exception whose message names the unsupported query shape instead of returning unfiltered rows. The same applies to a `Native`-mode query that falls back to driver-LINQ after the native translator declines for a different reason.
 
-`MongoQueryProvider.DriverLinq` cannot honor such a filter, so it now throws an exception whose message names the unsupported query shape for these queries instead of returning unfiltered rows. The same applies to a `Native`-mode query that falls back to driver-LINQ after the native translator declines for a different reason.
+With the opt-in `Native` or `NativeOnly` query provider the filter is honored: it is applied inside the join's `$lookup`, so only the filtered rows are joined, with or without an `Include`. Left joins keep the outer row with a `null` inner when no inner row passes the filter, and a parameter in the filter is read on each execution.
 
 #### Why
 
-The previous result was wrong: the query returned rows that its own `Where` excluded. Returning the filtered rows is what the LINQ query means, and what EF Core's in-memory provider returns.
+The previous result was wrong: the query returned rows that its own `Where` excluded. Throwing is safer than returning them, and the native translator returns what the LINQ query means, which is also what EF Core's in-memory provider returns.
 
 #### Mitigations
 
-If your application depended on the unfiltered result, remove the `Where` from the join's inner source and filter after the join, or apply the filter you actually want explicitly. Queries that already filtered the inner source correctly (for example by filtering after the join) are unaffected.
+If your application depended on the unfiltered result, remove the `Where` from the join's inner source and filter after the join, or apply the filter you actually want explicitly. Queries that already filtered the inner source correctly (for example by filtering after the join) are unaffected. To have the filter honored, select `MongoQueryProvider.Native`.
 
 ### A `null` or missing value for a required property of a composite-key entity now throws
 

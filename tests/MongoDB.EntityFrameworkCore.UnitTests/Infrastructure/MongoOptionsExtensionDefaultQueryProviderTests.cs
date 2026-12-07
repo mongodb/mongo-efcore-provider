@@ -53,6 +53,49 @@ public class MongoOptionsExtensionDefaultQueryProviderTests
         }
     }
 
+    [Fact]
+    public void Default_and_explicit_DriverLinq_extensions_share_a_service_provider_and_log_nothing_extra()
+    {
+        var saved = MongoOptionsExtension.DefaultQueryProvider;
+        try
+        {
+            // The static default is what the test infrastructure of the other assemblies mutates; pin the literal first.
+            MongoOptionsExtension.DefaultQueryProvider = MongoQueryProvider.DriverLinq;
+
+            var byDefault = new MongoOptionsExtension().WithConnectionString("mongodb://localhost").WithDatabaseName("db");
+            var explicitDriverLinq = byDefault.WithQueryProvider(MongoQueryProvider.DriverLinq);
+
+            Assert.Equal(byDefault.Info.GetServiceProviderHashCode(), explicitDriverLinq.Info.GetServiceProviderHashCode());
+            Assert.True(byDefault.Info.ShouldUseSameServiceProvider(explicitDriverLinq.Info));
+            Assert.DoesNotContain("QueryProvider", byDefault.Info.LogFragment);
+            Assert.Equal(byDefault.Info.LogFragment, explicitDriverLinq.Info.LogFragment);
+        }
+        finally
+        {
+            MongoOptionsExtension.DefaultQueryProvider = saved;
+        }
+    }
+
+    [Fact]
+    public void An_extension_captures_the_default_when_it_is_created()
+    {
+        var saved = MongoOptionsExtension.DefaultQueryProvider;
+        try
+        {
+            MongoOptionsExtension.DefaultQueryProvider = MongoQueryProvider.DriverLinq;
+            var created = new MongoOptionsExtension();
+
+            MongoOptionsExtension.DefaultQueryProvider = MongoQueryProvider.NativeOnly;
+
+            Assert.Equal(MongoQueryProvider.DriverLinq, created.QueryProvider);
+            Assert.Equal(MongoQueryProvider.NativeOnly, new MongoOptionsExtension().QueryProvider);
+        }
+        finally
+        {
+            MongoOptionsExtension.DefaultQueryProvider = saved;
+        }
+    }
+
     // The UnitTests assembly never sets DefaultQueryProvider, so this pins the shipped default at every place it is
     // resolved, independent of MONGODB_EF_QUERY_PROVIDER.
     [Fact]

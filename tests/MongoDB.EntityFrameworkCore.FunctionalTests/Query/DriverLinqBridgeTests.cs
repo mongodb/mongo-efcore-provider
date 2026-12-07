@@ -57,7 +57,8 @@ public class DriverLinqBridgeTests(TemporaryDatabaseFixture database)
     public void Join_onto_a_GroupBy_aggregate_is_refused_rather_than_dropped()
     {
         var (customers, orders) = Names(nameof(Join_onto_a_GroupBy_aggregate_is_refused_rather_than_dropped));
-        using var db = Seed(customers, orders, loggerFactory: null);
+        var (loggerFactory, spy) = SpyLoggerProvider.Create();
+        using var db = Seed(customers, orders, loggerFactory);
 
         var query = from x in db.Orders
                 .GroupBy(o => o.CustomerId)
@@ -67,7 +68,88 @@ public class DriverLinqBridgeTests(TemporaryDatabaseFixture database)
             join o in db.Orders on x.LastOrderId equals o.Id
             select new { c, o };
 
-        Assert.Throws<InvalidOperationException>(() => query.ToList());
+        var exception = Assert.Throws<InvalidOperationException>(() => query.ToList());
+        Assert.StartsWith("The LINQ expression ", exception.Message);
+
+        // Refused while translating, so no pipeline reached the server or the log.
+        Assert.DoesNotContain(
+            spy.Loggers.Values.SelectMany(l => l.Records), r => r.EventId == MongoEventId.ExecutedMqlQuery);
+    }
+
+    // Controls for the guard above: joins that are supported must keep working under DriverLinq.
+    [Fact]
+    public void An_explicit_Join_still_works()
+    {
+        var (customers, orders) = Names(nameof(An_explicit_Join_still_works));
+        using var db = Seed(customers, orders, loggerFactory: null);
+
+        var result = db.Orders.Join(db.Customers, o => o.CustomerId, c => c.Id, (o, c) => new { OrderId = o.Id, CustomerId = c.Id })
+            .OrderBy(r => r.OrderId).ToList();
+
+        Assert.Equal(["1:A", "2:A", "3:B"], result.Select(r => $"{r.OrderId}:{r.CustomerId}").ToArray());
+    }
+
+    [Fact]
+    public void A_GroupJoin_with_a_count_still_works()
+    {
+        var (customers, orders) = Names(nameof(A_GroupJoin_with_a_count_still_works));
+        using var db = Seed(customers, orders, loggerFactory: null);
+
+        var result = db.Customers.GroupJoin(db.Orders, c => c.Id, o => o.CustomerId, (c, g) => new { c.Id, N = g.Count() })
+            .OrderBy(r => r.Id).ToList();
+
+        Assert.Equal(["A:2", "B:1"], result.Select(r => $"{r.Id}:{r.N}").ToArray());
+    }
+
+    // The scanner must still stage what a read of the correlation needs. A second navigation to the same target type is read through a
+    // keyed array of its own; an Include beside a read of the same navigation, or of another one, must not lose that array.
+    [Fact]
+    public void Two_collection_navigations_to_the_same_target_can_both_be_counted()
+    {
+        var (customers, orders) = Names(nameof(Two_collection_navigations_to_the_same_target_can_both_be_counted));
+        using var db = Seed(customers, orders, loggerFactory: null);
+
+        var result = db.Customers.OrderBy(c => c.Id).Select(c => new { c.Id, A = c.Orders.Count(), B = c.ArchivedOrders.Count() }).ToList();
+
+        Assert.Equal(["A:2:1", "B:1:0"], result.Select(r => $"{r.Id}:{r.A}:{r.B}").ToArray());
+    }
+
+    [Fact]
+    public void Include_beside_a_count_predicate_over_the_same_navigation()
+    {
+        var (customers, orders) = Names(nameof(Include_beside_a_count_predicate_over_the_same_navigation));
+        using var db = Seed(customers, orders, loggerFactory: null);
+
+        var result = db.Customers.Include(c => c.Orders).Where(c => c.Orders.Count() > 1).ToList();
+
+        var customer = Assert.Single(result);
+        Assert.Equal("A", customer.Id);
+        Assert.Equal(2, customer.Orders.Count);
+    }
+
+    [Fact]
+    public void Include_of_one_navigation_beside_a_count_predicate_over_another()
+    {
+        var (customers, orders) = Names(nameof(Include_of_one_navigation_beside_a_count_predicate_over_another));
+        using var db = Seed(customers, orders, loggerFactory: null);
+
+        var result = db.Customers.Include(c => c.Orders).Where(c => c.ArchivedOrders.Count() > 0).ToList();
+
+        var customer = Assert.Single(result);
+        Assert.Equal("A", customer.Id);
+        Assert.Equal(2, customer.Orders.Count);
+    }
+
+    [Fact]
+    public void Include_beside_an_Any_predicate_over_the_same_navigation()
+    {
+        var (customers, orders) = Names(nameof(Include_beside_an_Any_predicate_over_the_same_navigation));
+        using var db = Seed(customers, orders, loggerFactory: null);
+
+        var result = db.Customers.Include(c => c.Orders).Where(c => c.Orders.Any(o => o.Id > 2)).ToList();
+
+        var customer = Assert.Single(result);
+        Assert.Equal("B", customer.Id);
     }
 
     private static int CountOf(string text, string value)
@@ -97,7 +179,7 @@ public class DriverLinqBridgeTests(TemporaryDatabaseFixture database)
             seed.Orders.AddRange(
                 new BridgeOrder { Id = 1, CustomerId = "A" },
                 new BridgeOrder { Id = 2, CustomerId = "A" },
-                new BridgeOrder { Id = 3, CustomerId = "B" });
+                new BridgeOrder { Id = 3, CustomerId = "B", ArchivedCustomerId = "A" });
             seed.SaveChanges();
         }
 
@@ -125,6 +207,7 @@ public class DriverLinqBridgeTests(TemporaryDatabaseFixture database)
     {
         public string Id { get; set; } = null!;
         public List<BridgeOrder> Orders { get; set; } = [];
+        public List<BridgeOrder> ArchivedOrders { get; set; } = [];
     }
 
     private sealed class BridgeOrder
@@ -132,6 +215,8 @@ public class DriverLinqBridgeTests(TemporaryDatabaseFixture database)
         public int Id { get; set; }
         public string CustomerId { get; set; } = null!;
         public BridgeCustomer? Customer { get; set; }
+        public string? ArchivedCustomerId { get; set; }
+        public BridgeCustomer? ArchivedCustomer { get; set; }
     }
 
     private sealed class BridgeContext(DbContextOptions options, string customers, string orders) : DbContext(options)
@@ -145,6 +230,7 @@ public class DriverLinqBridgeTests(TemporaryDatabaseFixture database)
             {
                 b.ToCollection(customers);
                 b.HasMany(c => c.Orders).WithOne(o => o.Customer).HasForeignKey(o => o.CustomerId);
+                b.HasMany(c => c.ArchivedOrders).WithOne(o => o.ArchivedCustomer).HasForeignKey(o => o.ArchivedCustomerId);
             });
             modelBuilder.Entity<BridgeOrder>().ToCollection(orders);
         }

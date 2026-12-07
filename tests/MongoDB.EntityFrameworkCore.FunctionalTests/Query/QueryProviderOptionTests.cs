@@ -23,15 +23,6 @@ namespace MongoDB.EntityFrameworkCore.FunctionalTests.Query;
 public class QueryProviderOptionTests
 {
     [Fact]
-    public void QueryProvider_defaults_to_DriverLinq()
-    {
-        var options = new DbContextOptionsBuilder<DbContext>();
-        new MongoDbContextOptionsBuilder(options); // no UseQueryProvider call
-        var ext = options.Options.FindExtension<MongoOptionsExtension>();
-        Assert.Null(ext); // no extension added by just constructing the builder
-    }
-
-    [Fact]
     public void QueryProvider_on_fresh_extension_defaults_to_the_process_default()
     {
         // DriverLinq unless MONGODB_EF_QUERY_PROVIDER / MONGODB_EF_NATIVE_ONLY overrides the process-wide default.

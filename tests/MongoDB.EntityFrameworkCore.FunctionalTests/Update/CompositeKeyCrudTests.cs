@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
@@ -161,9 +162,19 @@ public class CompositeKeyCrudTests(TemporaryDatabaseFixture database)
             using var db = SingleEntityDbContext.Create(collection, builder =>
                 builder.Entity<Entity>().HasKey(nameof(Entity.Id1), nameof(Entity.Id2)));
 
-            // Every query provider reads the entity like any other and throws (BREAKING-CHANGES.md).
-            var exception = Assert.Throws<InvalidOperationException>(() => db.Entities.ToList());
-            Assert.Contains("'Data'", exception.Message);
+            // Every query provider reads the entity like any other and throws (BREAKING-CHANGES.md), whichever way it is read.
+            foreach (var read in new Action[]
+                     {
+                         () => db.Entities.ToList(),
+                         () => db.Entities.Single(),
+                         () => db.Entities.First(),
+                         () => db.Entities.FirstOrDefault(),
+                         () => db.Entities.AsNoTracking().ToList(),
+                     })
+            {
+                var exception = Assert.Throws<InvalidOperationException>(read);
+                Assert.Contains("'Data'", exception.Message);
+            }
         }
     }
 

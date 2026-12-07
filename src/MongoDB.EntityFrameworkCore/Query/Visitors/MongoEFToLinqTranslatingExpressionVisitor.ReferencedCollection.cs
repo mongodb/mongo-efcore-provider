@@ -213,6 +213,19 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
 
     private sealed class CorrelatedSubqueryScanner(MongoEFToLinqTranslatingExpressionVisitor owner) : System.Linq.Expressions.ExpressionVisitor
     {
+        protected override Expression VisitExtension(Expression node)
+        {
+            // An Include's collection subquery is served by the lookup the Include itself stages. Scanning it would stage a second, plain
+            // keyed lookup for the same foreign-key correlation that nothing reads, and that runs ahead of the filter.
+            if (node is IncludeExpression include)
+            {
+                Visit(include.EntityExpression);
+                return node;
+            }
+
+            return base.VisitExtension(node);
+        }
+
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
             // A set operation's other operands are `$unionWith` sub-pipelines, which cannot see an array staged after the root: only its
@@ -252,15 +265,17 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
                 {
                     var plain = NativeTranslation.NativeCorrelationMatcher.BuildCorrelatedArrayLookup(root.EntityType, keyParts);
 
-                    // The exact foreign-key correlation of a staged navigation lookup (an Include or a navigation count) is served by that
-                    // lookup's own array; a second, plain keyed lookup for it would only add an unused $lookup.
-                    var servedByNavigationLookup = owner._pendingLookups.Any(
-                        l => l.Navigation is { } navigation
-                            && l.TargetEntityType == root.EntityType
-                            && NativeTranslation.NativeCorrelationMatcher.TryMatchCorrelatedCollection(
-                                predicate.Body, navigation.DeclaringEntityType, outerParameter, root.EntityType, requireEmbedded: false,
-                                out var matchedNavigation)
-                            && matchedNavigation == navigation);
+                    // The exact foreign-key correlation of the navigation lookup the reader resolves first (TryResolveNavigationLookupArray, the
+                    // same lookup and the same match) is read from that lookup's array, so a second, plain keyed lookup for it would only add an
+                    // unused $lookup ahead of the filter. A correlation it would not resolve (another navigation to the same target type) still
+                    // needs its keyed array, so the condition must stay as narrow as the reader's.
+                    var servedByNavigationLookup =
+                        owner._pendingLookups.FirstOrDefault(l => l.InjectAfterRoot && l.TargetEntityType == root.EntityType)?.Navigation
+                            is { } navigation
+                        && NativeTranslation.NativeCorrelationMatcher.TryMatchCorrelatedCollection(
+                            predicate.Body, navigation.DeclaringEntityType, outerParameter, root.EntityType, requireEmbedded: false,
+                            out var matchedNavigation)
+                        && matchedNavigation == navigation;
 
                     if (!servedByNavigationLookup
                         && !owner._pendingLookups.Any(l => l.IsBridgeReadableArray && l.As == plain.As)

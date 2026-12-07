@@ -15,6 +15,7 @@
 
 using System;
 using System.Threading.Tasks;
+using MongoDB.Driver;
 using MongoDB.Driver.Linq;
 using MongoDB.EntityFrameworkCore.Query.NativeTranslation;
 using Xunit;
@@ -111,6 +112,14 @@ internal static class MongoSpecTestHelpers
         {
             throw new XunitException(
                 $"Expected a translation or runtime failure but the query failed an assertion: {exception.Message}", exception);
+        }
+
+        // A dead or unreachable server is not the driver failing to translate the query, and must not turn the test green.
+        if (exception is TimeoutException or OperationCanceledException or MongoConnectionException or System.Net.Sockets.SocketException)
+        {
+            throw new XunitException(
+                $"Expected a translation or runtime failure but the server was unreachable: {exception.GetType()}: {exception.Message}",
+                exception);
         }
     }
 
