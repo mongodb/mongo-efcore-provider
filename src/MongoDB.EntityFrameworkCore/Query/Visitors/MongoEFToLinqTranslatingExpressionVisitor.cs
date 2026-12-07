@@ -298,8 +298,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
                 {
                     if (_queryContext.ParameterValues.TryGetValue(parameterExpression.Name, out var value))
                     {
-                        ValidateDateTimeValue(parameterExpression, value);
-                        return Expression.Constant(value).ConvertIfRequired(expression.Type);
+                        return Expression.Constant(ValidateDateTimeValue(parameterExpression, value))
+                            .ConvertIfRequired(expression.Type);
                     }
                 }
 
@@ -307,8 +307,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
 #else
             case QueryParameterExpression queryParameterExpression:
                 var parameterValue = _queryContext.Parameters[queryParameterExpression.Name];
-                ValidateDateTimeValue(queryParameterExpression, parameterValue);
-                return Expression.Constant(parameterValue).ConvertIfRequired(expression.Type);
+                return Expression.Constant(ValidateDateTimeValue(queryParameterExpression, parameterValue))
+                    .ConvertIfRequired(expression.Type);
 #endif
 
             // Wrap OfType<T> with As(serializer) to re-attach the custom serializer in LINQ3

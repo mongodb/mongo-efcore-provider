@@ -615,28 +615,35 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// Validates a constant or query parameter value entering the translated tree: a <see cref="DateTime"/>, or each element of
     /// a <see cref="DateTime"/> or <see cref="Nullable{DateTime}"/> sequence (a <c>Contains</c> list).
     /// </summary>
-    private void ValidateDateTimeValue(Expression node, object? value)
+    /// <returns>
+    /// The value to send in place of <paramref name="value"/>: the value itself, or, for a sequence that is not a collection
+    /// (such as an iterator, which may run code or yield its elements only once), the list it was enumerated into and which
+    /// was checked, when that list can stand for <paramref name="node"/>'s type.
+    /// </returns>
+    private object? ValidateDateTimeValue(Expression node, object? value)
     {
         if (value == null || !ValidatesDateTimes || _insideEvaluatedDateTimeValue)
         {
-            return;
+            return value;
         }
 
         switch (value)
         {
             case DateTime dateTime:
                 ValidateDateTime(node, dateTime);
-                break;
+                return value;
             case IQueryable:
-                break;
+                return value;
             case IEnumerable<DateTime> dateTimes:
+                dateTimes = Materialize(dateTimes, node.Type);
                 foreach (var dateTime in dateTimes)
                 {
                     ValidateDateTime(node, dateTime);
                 }
 
-                break;
+                return dateTimes;
             case IEnumerable<DateTime?> dateTimes:
+                dateTimes = Materialize(dateTimes, node.Type);
                 foreach (var dateTime in dateTimes)
                 {
                     if (dateTime.HasValue)
@@ -645,8 +652,16 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
                     }
                 }
 
-                break;
+                return dateTimes;
+            default:
+                return value;
         }
+
+        // A sequence of another type (List<T> cannot stand for it) is enumerated again by the driver.
+        static IEnumerable<T> Materialize<T>(IEnumerable<T> values, Type type)
+            => values is ICollection<T> or IReadOnlyCollection<T> || !type.IsAssignableFrom(typeof(List<T>))
+                ? values
+                : values.ToList();
     }
 
     private void ValidateDateTime(Expression node, DateTime value)
@@ -683,7 +698,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// <inheritdoc />
     protected override Expression VisitConstant(ConstantExpression node)
     {
-        ValidateDateTimeValue(node, node.Value);
-        return base.VisitConstant(node);
+        var value = ValidateDateTimeValue(node, node.Value);
+        return base.VisitConstant(ReferenceEquals(value, node.Value) ? node : Expression.Constant(value, node.Type));
     }
 }

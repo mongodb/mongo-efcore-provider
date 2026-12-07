@@ -230,6 +230,153 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         AssertRejected(() => db.Entities.Where(e => e.Offset.DateTime == local).ToList(), "Kind=Local");
     }
 
+    // A sequence of DateTime values used with Contains is checked by enumerating it. One that is not a collection (an iterator,
+    // which may be one-shot or run code each time) is enumerated once into a list, which is checked and sent in its place, so
+    // the driver sees the values checked; a collection is checked and sent as it is.
+
+    private static IEnumerable<T> Drain<T>(Queue<T> queue)
+    {
+        while (queue.TryDequeue(out var value))
+        {
+            yield return value;
+        }
+    }
+
+    private static IEnumerable<T> Counted<T>(StrongBox<int> enumerations, T[] values)
+    {
+        enumerations.Value++;
+        foreach (var value in values)
+        {
+            yield return value;
+        }
+    }
+
+    // Counts the passes over it, whether by enumerating or by copying.
+    private sealed class CountingCollection(params DateTime[] values) : ICollection<DateTime>
+    {
+        public int Passes { get; private set; }
+
+        public IEnumerator<DateTime> GetEnumerator()
+        {
+            Passes++;
+            return ((IEnumerable<DateTime>)values).GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        void ICollection<DateTime>.CopyTo(DateTime[] array, int arrayIndex)
+        {
+            Passes++;
+            values.CopyTo(array, arrayIndex);
+        }
+
+        int ICollection<DateTime>.Count => values.Length;
+        bool ICollection<DateTime>.IsReadOnly => true;
+        bool ICollection<DateTime>.Contains(DateTime item) => values.Contains(item);
+        void ICollection<DateTime>.Add(DateTime item) => throw new NotSupportedException();
+        void ICollection<DateTime>.Clear() => throw new NotSupportedException();
+        bool ICollection<DateTime>.Remove(DateTime item) => throw new NotSupportedException();
+    }
+
+    // A sequence of its own type, which a list cannot stand for.
+    private sealed class CountingSequence(params DateTime[] values) : IEnumerable<DateTime>
+    {
+        public int Passes { get; private set; }
+
+        public IEnumerator<DateTime> GetEnumerator()
+        {
+            Passes++;
+            return ((IEnumerable<DateTime>)values).GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Contains_with_a_one_shot_sequence_of_DateTime_values_finds_the_rows(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var dates = new Queue<DateTime>([B, B.AddDays(3)]);
+        var nullableDates = new Queue<DateTime?>([B.AddDays(5), null]);
+
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => Drain(dates).Contains(e.Date))));
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => Drain(nullableDates).Contains(e.NDate))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_sequence_of_DateTime_values_that_is_not_a_collection_is_enumerated_once_per_execution(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var enumerations = new StrongBox<int>();
+        var values = new[] {B, B.AddDays(3)};
+        DateTime?[] nullableValues = [B.AddDays(5), null];
+
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => Counted(enumerations, values).Contains(e.Date))));
+        Assert.Equal(1, enumerations.Value);
+
+        enumerations.Value = 0;
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => Counted(enumerations, nullableValues).Contains(e.NDate))));
+        Assert.Equal(1, enumerations.Value);
+
+        // A list cannot stand for a sequence of another type, so the driver enumerates it again after the check.
+        var custom = new CountingSequence(B, B.AddDays(3));
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => custom.Contains(e.Date))));
+        Assert.Equal(allowNonUtc ? 1 : 2, custom.Passes);
+    }
+
+    [Fact]
+    public void A_one_shot_sequence_with_a_non_utc_element_is_rejected()
+    {
+        var collection = SeedEvents();
+        using var db = Context(collection, allowNonUtc: false);
+        var dates = new Queue<DateTime>([B, Unspecified]);
+        var nullableDates = new Queue<DateTime?>([null, Local]);
+
+        AssertRejected(() => db.Entities.Where(e => Drain(dates).Contains(e.Date)).ToList(), "Kind=Unspecified");
+        AssertRejected(() => db.Entities.Where(e => Drain(nullableDates).Contains(e.NDate)).ToList(), "Kind=Local");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Contains_with_a_nullable_DateTime_list_or_array_holding_null(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var list = new List<DateTime?> {B.AddDays(5), null};
+        DateTime?[] array = [B.AddDays(3), null];
+
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => list.Contains(e.NDate))));
+        Assert.Equal(["b", "c"], Names(db.Entities.Where(e => array.Contains(e.NDate))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_collection_of_DateTime_values_is_sent_as_it_is(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        var set = new HashSet<DateTime> {B, B.AddDays(1)};
+        var counting = new CountingCollection(B.AddDays(3));
+        // Typed as a sequence, so that a list could stand for it: it is a collection all the same.
+        IEnumerable<DateTime> countingSequence = new CountingCollection(B.AddDays(3));
+
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => set.Contains(e.Date))));
+        Assert.Equal(["c"], Names(db.Entities.Where(e => counting.Contains(e.Date))));
+        Assert.Equal(["c"], Names(db.Entities.Where(e => countingSequence.Contains(e.Date))));
+
+        // The driver makes one pass over it; strict mode makes one more to check it, and does not copy it.
+        Assert.Equal(allowNonUtc ? 1 : 2, counting.Passes);
+        Assert.Equal(allowNonUtc ? 1 : 2, ((CountingCollection)countingSequence).Passes);
+    }
+
     // The driver evaluates on the client the largest part of the query that reads nothing from the documents. When that
     // value is not a DateTime (DateTime.Now.Year, a TimeSpan difference, a bool), no DateTime is sent, so none is checked.
 
