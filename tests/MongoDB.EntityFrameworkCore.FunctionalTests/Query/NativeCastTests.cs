@@ -2118,6 +2118,25 @@ public class NativeCastTests(TemporaryDatabaseFixture database) : IClassFixture<
     // Case 38's control (default-serialized fields go native) is
     // Field_to_field_cast_over_a_default_serialized_property_still_goes_native.
 
+    // An object-typed list element is coerced to the property's type before serialization. 2.5 is not an int, so
+    // in memory `values.Contains(x.I)` matches nothing; rounding it to 2 would match row "b" (I == 2). Like
+    // driver-LINQ, the element is rejected instead.
+
+    [Theory]
+    [InlineData(MongoQueryProvider.Native)]
+    [InlineData(MongoQueryProvider.NativeOnly)]
+    [InlineData(MongoQueryProvider.DriverLinq)]
+    public void Object_list_Contains_with_a_fractional_element_is_rejected_not_rounded(MongoQueryProvider mode)
+    {
+        var collection = Seed(nameof(Object_list_Contains_with_a_fractional_element_is_rejected_not_rounded));
+        var values = new List<object> { 2.5 };
+
+        using var context = CreateContext(collection, mode);
+
+        Assert.Throws<InvalidCastException>(
+            () => context.Entities.AsNoTracking().Where(x => values.Contains(x.I)).Select(x => x.Label).ToList());
+    }
+
     private IMongoCollection<Row> Seed(string name)
     {
         var collection = database.MongoDatabase.GetCollection<Row>(UniqueCollectionName(name));
