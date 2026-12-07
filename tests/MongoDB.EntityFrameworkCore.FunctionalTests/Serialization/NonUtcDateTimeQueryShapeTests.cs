@@ -584,6 +584,87 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         Assert.Equal(2, lenient.Entities.Select(e => e.NLocalDate ?? local).ToList().Count);
     }
 
+    // The same for a property of an owned entity.
+
+    private class OwnedLocalEvent : BaseIdEntity
+    {
+        public string Name { get; set; } = "";
+        public LocalSlot Owned { get; set; } = new();
+    }
+
+    private class LocalSlot
+    {
+        public DateTime LocalWhen { get; set; }
+        public DateTime When { get; set; }
+    }
+
+    private static void ConfigureOwnedLocalEvent(ModelBuilder mb)
+        => mb.Entity<OwnedLocalEvent>().OwnsOne(e => e.Owned, o => o.Property(s => s.LocalWhen).HasDateTimeKind(DateTimeKind.Local));
+
+    private IMongoCollection<OwnedLocalEvent> SeedOwnedLocalEvents(object? variant = null, [CallerMemberName] string? name = null)
+    {
+        var collection = Database.CreateCollection<OwnedLocalEvent>(name, variant);
+        using var db = SingleEntityDbContext.Create(collection, ConfigureOwnedLocalEvent);
+        db.Entities.Add(new OwnedLocalEvent {Name = "a", Owned = new LocalSlot {LocalWhen = Local, When = Utc}});
+        db.Entities.Add(new OwnedLocalEvent {Name = "b", Owned = new LocalSlot {LocalWhen = Local.AddDays(1), When = Utc.AddDays(1)}});
+        db.SaveChanges();
+        return collection;
+    }
+
+    private static SingleEntityDbContext<OwnedLocalEvent> OwnedLocalContext(
+        IMongoCollection<OwnedLocalEvent> collection, bool allowNonUtc)
+        => SingleEntityDbContext.Create(
+            collection, ConfigureOwnedLocalEvent, optionsBuilderAction: allowNonUtc ? AllowNonUtc(collection) : null);
+
+    private static string[] Names(IQueryable<OwnedLocalEvent> query)
+        => query.Select(e => e.Name).AsEnumerable().Order().ToArray();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Owned_Local_kind_property_compared_with_a_Local_value_is_accepted(bool allowNonUtc)
+    {
+        var collection = SeedOwnedLocalEvents(allowNonUtc);
+        using var db = OwnedLocalContext(collection, allowNonUtc);
+        var local = Local;
+
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.Owned.LocalWhen == local)));
+        Assert.Equal(["b"], Names(db.Entities.Where(e => e.Owned.LocalWhen > local)));
+        Assert.Equal(["a"], Names(db.Entities.Where(e => e.Owned.LocalWhen.Equals(local))));
+    }
+
+    [Fact]
+    public void Owned_Local_kind_property_rejects_Unspecified_and_an_owned_property_that_is_not_Local_kind_rejects_Local()
+    {
+        var collection = SeedOwnedLocalEvents();
+        using var db = OwnedLocalContext(collection, allowNonUtc: false);
+        var unspecified = Unspecified;
+        var local = Local;
+
+        AssertRejected(() => db.Entities.Where(e => e.Owned.LocalWhen == unspecified).ToList(), "LocalSlot.LocalWhen");
+        AssertRejected(() => db.Entities.Where(e => e.Owned.LocalWhen > unspecified).ToList(), "Kind=Unspecified");
+        AssertRejected(() => db.Entities.Where(e => e.Owned.When == local).ToList(), "LocalSlot.When");
+        AssertRejected(() => db.Entities.Where(e => e.Owned.When.Equals(local)).ToList(), "Kind=Local");
+    }
+
+    [Fact]
+    public void Opt_out_accepts_non_utc_values_compared_with_owned_properties()
+    {
+        var collection = SeedOwnedLocalEvents();
+        using var lenient = OwnedLocalContext(collection, allowNonUtc: true);
+        using var strict = OwnedLocalContext(collection, allowNonUtc: false);
+        var local = Local;
+        var localAsUtc = Local.ToUniversalTime();
+        var unspecified = Unspecified;
+        // The driver converts an Unspecified value as if it were Local.
+        var unspecifiedAsLocal = DateTime.SpecifyKind(Unspecified, DateTimeKind.Local);
+
+        Assert.Equal(
+            Names(strict.Entities.Where(e => e.Owned.LocalWhen == unspecifiedAsLocal)),
+            Names(lenient.Entities.Where(e => e.Owned.LocalWhen == unspecified)));
+        Assert.Equal(Names(strict.Entities.Where(e => e.Owned.When == localAsUtc)), Names(lenient.Entities.Where(e => e.Owned.When == local)));
+    }
+
     private class ConvertedEvent : BaseIdEntity
     {
         public string Name { get; set; } = "";
