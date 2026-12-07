@@ -61,6 +61,10 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     // with no time zone conversion (EF-473, see AsUtcWallClockConstant), so only Local needs rejecting.
     private readonly HashSet<Expression> _wallClockValues = new(ReferenceEqualityComparer.Instance);
 
+    // Whether the driver evaluates a node depends on nothing but the node, so it is found once per node: Visit asks for every
+    // node in turn, which without this would walk a deep tree (a long && or || chain) again at every level.
+    private readonly Dictionary<Expression, bool> _driverEvaluatedNodes = new(ReferenceEqualityComparer.Instance);
+
     private bool ValidatesDateTimes => !_bsonSerializerFactory.AllowNonUtcDateTimes;
 
     /// <summary>
@@ -147,7 +151,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// client (see <see cref="IsDriverEvaluatedDateTimeValue"/>), possibly under conversions; <see langword="null"/> for
     /// anything else.
     /// </summary>
-    private static Expression? GetDateTimeValueNode(Expression operand)
+    private Expression? GetDateTimeValueNode(Expression operand)
     {
         operand = operand.RemoveConvert();
         return operand is ConstantExpression || IsQueryParameter(operand) || IsDriverEvaluatedDateTimeValue(operand)
@@ -196,13 +200,13 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// <c>DateTime.Now</c> (which EF Core leaves in the tree): driver LINQ evaluates such an expression on the client and
     /// serializes its value, as it does a constant.
     /// </summary>
-    private static bool IsDriverEvaluatedDateTimeValue(Expression expression)
+    private bool IsDriverEvaluatedDateTimeValue(Expression expression)
         => expression is not (ConstantExpression or UnaryExpression or ParameterExpression)
            && !IsQueryParameter(expression)
            && expression.Type != typeof(object)
            && !typeof(IQueryable).IsAssignableFrom(expression.Type)
            && CanHoldDateTimes(expression.Type)
-           && DriverEvaluationFinder.CanBeEvaluated(expression);
+           && DriverEvaluationFinder.CanBeEvaluated(expression, _driverEvaluatedNodes);
 
     /// <summary>
     /// <see langword="true"/> for an expression, other than a constant or a query parameter, that references nothing from the
@@ -210,11 +214,11 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// <c>DateTime.Now - start</c> or <c>DateTime.Now &gt; start</c>: driver LINQ evaluates it on the client and sends only
     /// that value, so no <see cref="DateTime"/> inside it is sent.
     /// </summary>
-    private static bool IsDriverEvaluatedNonDateTimeValue(Expression expression)
+    private bool IsDriverEvaluatedNonDateTimeValue(Expression expression)
         => expression is not (ConstantExpression or ParameterExpression or LambdaExpression)
            && !IsQueryParameter(expression)
            && CannotHoldDateTimes(expression.Type)
-           && DriverEvaluationFinder.CanBeEvaluated(expression);
+           && DriverEvaluationFinder.CanBeEvaluated(expression, _driverEvaluatedNodes);
 
     // Types the driver never serializes as a DateTime. Anything else (object, an interface DateTime implements, a sequence,
     // or a class, struct or anonymous type that may have a DateTime member) is not assumed to be free of DateTimes.
@@ -250,19 +254,44 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// Mirrors what the driver's partial evaluator evaluates on the client: anything that references no lambda parameter,
     /// no EF Core query node, and none of the driver's server-side methods.
     /// </summary>
-    private sealed class DriverEvaluationFinder : System.Linq.Expressions.ExpressionVisitor
+    private sealed class DriverEvaluationFinder(Dictionary<Expression, bool> results) : System.Linq.Expressions.ExpressionVisitor
     {
         private bool _canBeEvaluated = true;
 
-        public static bool CanBeEvaluated(Expression expression)
+        /// <summary>
+        /// Whether the driver evaluates <paramref name="expression"/> on the client; <paramref name="results"/> holds what is
+        /// already known for each node, and gets the result for every node this visits to the end.
+        /// </summary>
+        public static bool CanBeEvaluated(Expression expression, Dictionary<Expression, bool> results)
         {
-            var finder = new DriverEvaluationFinder();
+            if (results.TryGetValue(expression, out var known))
+            {
+                return known;
+            }
+
+            var finder = new DriverEvaluationFinder(results);
             finder.Visit(expression);
             return finder._canBeEvaluated;
         }
 
         public override Expression? Visit(Expression? node)
-            => _canBeEvaluated ? base.Visit(node) : node;
+        {
+            if (node == null || !_canBeEvaluated)
+            {
+                return node;
+            }
+
+            if (results.TryGetValue(node, out var known))
+            {
+                _canBeEvaluated = known;
+                return node;
+            }
+
+            // _canBeEvaluated was true on entry, so afterwards it says whether anything inside the node cannot be evaluated.
+            base.Visit(node);
+            results[node] = _canBeEvaluated;
+            return node;
+        }
 
         protected override Expression VisitParameter(ParameterExpression node)
         {

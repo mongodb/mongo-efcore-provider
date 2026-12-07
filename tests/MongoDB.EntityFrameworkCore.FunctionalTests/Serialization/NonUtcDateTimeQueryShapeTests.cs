@@ -14,6 +14,7 @@
  */
 
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Driver;
@@ -330,6 +331,46 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         AssertRejected(() => db.Entities.Where(e => e.Date > DateTime.Now.AddDays(-1)).ToList(), "Kind=Local");
         AssertRejected(() => db.Entities.Where(e => e.Year == DateTime.Now.Year && e.Date > DateTime.Now).ToList(), "Kind=Local");
         AssertRejected(() => db.Entities.Select(e => new {Now = DateTime.Now}).ToList(), "Kind=Local");
+    }
+
+    // A long chain of conditions: deciding which parts the driver evaluates must not cost more for each condition added. 150
+    // terms, because a much deeper tree (about 270 terms here) overflows the stack of the translation, whatever the options.
+
+    private static Expression<Func<Dated, bool>> CountChain(int terms, Expression<Func<DateTime>> after)
+    {
+        var e = Expression.Parameter(typeof(Dated), "e");
+        Expression? body = null;
+        for (var count = 0; count < terms; count++)
+        {
+            var term = Expression.AndAlso(
+                Expression.Equal(Expression.Property(e, nameof(Dated.Count)), Expression.Constant(count)),
+                Expression.GreaterThan(Expression.Property(e, nameof(Dated.Date)), after.Body));
+            body = body == null ? term : Expression.OrElse(body, term);
+        }
+
+        return Expression.Lambda<Func<Dated, bool>>(body!, e);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Long_chain_of_conditions_with_a_DateTime_value_translates(bool allowNonUtc)
+    {
+        var (collection, _) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+        var after = B.AddDays(2);
+
+        Assert.Equal(["c", "d"], Names(db.Entities.Where(CountChain(150, () => after))));
+    }
+
+    [Fact]
+    public void Long_chain_of_conditions_with_a_Local_value_is_rejected()
+    {
+        var (collection, _) = SeedDated();
+        using var db = DatedContext(collection, allowNonUtc: false);
+        var after = DateTime.SpecifyKind(B.AddDays(2), DateTimeKind.Local);
+
+        AssertRejected(() => db.Entities.Where(CountChain(150, () => after)).ToList(), "Dated.Date");
     }
 
     [Theory]
