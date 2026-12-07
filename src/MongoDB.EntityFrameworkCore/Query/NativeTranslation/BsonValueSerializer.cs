@@ -35,7 +35,8 @@ internal static class BsonValueSerializer
 
     /// <summary>
     /// Coerces a CLR value to <paramref name="target"/> (unwrapping <c>Nullable&lt;T&gt;</c>; enum and numeric
-    /// promotion), because serializers cast hard to their exact type.
+    /// promotion), because serializers cast hard to their exact type. Throws <see cref="InvalidCastException"/> when
+    /// a numeric conversion would change the value.
     /// </summary>
     public static object? Coerce(Type target, object? value)
     {
@@ -52,9 +53,31 @@ internal static class BsonValueSerializer
             return Enum.ToObject(resolved, value);
 
         if (value is IConvertible && (resolved.IsPrimitive || resolved == typeof(decimal)))
-            return Convert.ChangeType(value, resolved, CultureInfo.InvariantCulture);
+        {
+            var converted = Convert.ChangeType(value, resolved, CultureInfo.InvariantCulture);
+            if (!RoundTrips(converted, value))
+            {
+                // Convert.ChangeType rounds (2.5 -> 2), which would match rows the original value never equals.
+                throw new InvalidCastException(
+                    $"Value '{value}' of type '{valueType.Name}' cannot be converted to '{resolved.Name}' without loss.");
+            }
+
+            return converted;
+        }
 
         return value;
+    }
+
+    private static bool RoundTrips(object converted, object original)
+    {
+        try
+        {
+            return Equals(Convert.ChangeType(converted, original.GetType(), CultureInfo.InvariantCulture), original);
+        }
+        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
