@@ -14,6 +14,7 @@
  */
 
 using Microsoft.EntityFrameworkCore;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using static MongoDB.EntityFrameworkCore.FunctionalTests.Serialization.NonUtcDateTimeTestHelpers;
 
@@ -173,6 +174,51 @@ public class NonUtcDateTimeTests(TemporaryDatabaseFixture database) : BaseSerial
         var stored = collection.Find(FilterDefinition<Order>.Empty).ToList().Select(o => o.OrderDate).ToList();
         Assert.Contains(Unspecified.ToUniversalTime(), stored);
         Assert.Contains(Local.ToUniversalTime(), stored);
+    }
+
+    // Documented gaps (BREAKING-CHANGES.md, "Not checked"): these tests pin what is stored today, they do not endorse it. The
+    // driver serializes the values of a Dictionary<string, DateTime> and a DateTime inside a struct property with its own
+    // DateTime serializer, so in strict mode an Unspecified value is not rejected and is converted through the host time zone.
+
+    public struct Period
+    {
+        public DateTime Start { get; set; }
+    }
+
+    private class Unchecked : BaseIdEntity
+    {
+        public Period Span { get; set; }
+        public Dictionary<string, DateTime> Map { get; set; } = new();
+    }
+
+    private static BsonDocument StoredDocument(IMongoCollection<Unchecked> collection)
+        => collection.Database.GetCollection<BsonDocument>(collection.CollectionNamespace.CollectionName)
+            .Find(FilterDefinition<BsonDocument>.Empty).Single();
+
+    [Fact]
+    public void Dictionary_of_DateTime_values_is_not_checked_documented_gap()
+    {
+        var collection = Database.CreateCollection<Unchecked>();
+        using (var db = SingleEntityDbContext.Create(collection))
+        {
+            db.Entities.Add(new Unchecked {Span = new Period {Start = Utc}, Map = new() {["k"] = Unspecified}});
+            db.SaveChanges();
+        }
+
+        Assert.Equal(Unspecified.ToUniversalTime(), StoredDocument(collection)["Map"]["k"].ToUniversalTime());
+    }
+
+    [Fact]
+    public void Struct_property_holding_a_DateTime_is_not_checked_documented_gap()
+    {
+        var collection = Database.CreateCollection<Unchecked>();
+        using (var db = SingleEntityDbContext.Create(collection))
+        {
+            db.Entities.Add(new Unchecked {Span = new Period {Start = Unspecified}});
+            db.SaveChanges();
+        }
+
+        Assert.Equal(Unspecified.ToUniversalTime(), StoredDocument(collection)["Span"]["Start"].ToUniversalTime());
     }
 
     [Fact]
