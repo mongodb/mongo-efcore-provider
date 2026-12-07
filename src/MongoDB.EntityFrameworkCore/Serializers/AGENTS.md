@@ -53,6 +53,7 @@ Out: BSON wire encoding itself (lives in `MongoDB.Bson` in the driver); `IBsonSe
 - **EF8 vs. EF10 comparer signatures.** `StringDictionaryComparer<,>` was reworked between EF8/EF9 (`<TElement, TCollection>`) and EF10 (`<TDictionary, TElement>`, expression-based). New comparer work must compile on all three EF targets; `#if` carefully.
 - **`MongoEFDiscriminator` is for the *driver's* LINQ.** It produces values that the driver's LINQ-v3 provider can match against `_t`. EF's own discriminator infrastructure operates on the property level; bridging them lives here.
 - **`IEnumerableSerializer<TItem>` / `IGroupingSerializer<TKey,TElement>` analogues** exist in the C# driver under different names. Don't invent parallel serializer types here for things the driver already covers — wrap/compose.
+- **Validating `DateTime` serializers are for writes only.** `UtcDateTimeSerializer` (returned by `BsonSerializerFactory` unless `AllowNonUtcDateTimes()` is set) serializes the values the provider writes itself; the field serializers handed to driver LINQ come from `BsonSerializerFactory.NonValidating`, because the driver needs both operands of a comparison to have equal serializers, and query `DateTime` values are validated in `MongoEFToLinqTranslatingExpressionVisitor` instead.
 
 ## How to test
 
