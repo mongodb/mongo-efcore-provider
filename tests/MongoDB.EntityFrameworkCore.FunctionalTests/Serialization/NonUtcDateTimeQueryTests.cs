@@ -29,6 +29,7 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         public DateTime? ShippedDate { get; set; }
         public List<DateTime> Reminders { get; set; } = [];
         public DateTime[] Milestones { get; set; } = [];
+        public List<DateTime?> Snoozes { get; set; } = [];
         public Shipment? Shipment { get; set; }
         public List<Line> Lines { get; set; } = [];
     }
@@ -226,21 +227,31 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         using (var db = SingleEntityDbContext.Create(collection, ConfigureOrder))
         {
             db.Entities.Add(new Order {OrderDate = Utc, Reminders = [Utc, Unspecified]});
-            // Elements have no property, so the message names the kind instead.
-            AssertRejected(() => db.SaveChanges(), "Kind=Unspecified");
+            // The message names the property holding the elements.
+            AssertRejected(() => db.SaveChanges(), "'Order.Reminders' with Kind=Unspecified");
         }
 
         using (var db = SingleEntityDbContext.Create(collection, ConfigureOrder))
         {
             db.Entities.Add(new Order {OrderDate = Utc, Milestones = [Utc, Local]});
-            AssertRejected(() => db.SaveChanges());
+            AssertRejected(() => db.SaveChanges(), "'Order.Milestones' with Kind=Local");
+        }
+
+        using (var db = SingleEntityDbContext.Create(collection, ConfigureOrder))
+        {
+            db.Entities.Add(new Order {OrderDate = Utc, Snoozes = [null, Unspecified]});
+            AssertRejected(() => db.SaveChanges(), "'Order.Snoozes' with Kind=Unspecified");
         }
 
         Assert.Equal(0, collection.CountDocuments(FilterDefinition<Order>.Empty));
 
         using (var db = SingleEntityDbContext.Create(collection, ConfigureOrder))
         {
-            db.Entities.Add(new Order {OrderDate = Utc, Reminders = [Utc, Utc.AddDays(1)], Milestones = [Utc, Utc.AddDays(2)]});
+            db.Entities.Add(
+                new Order
+                {
+                    OrderDate = Utc, Reminders = [Utc, Utc.AddDays(1)], Milestones = [Utc, Utc.AddDays(2)], Snoozes = [null, Utc]
+                });
             db.SaveChanges();
         }
 
@@ -248,6 +259,7 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         var order = read.Entities.Single();
         Assert.Equal([Utc, Utc.AddDays(1)], order.Reminders);
         Assert.Equal([Utc, Utc.AddDays(2)], order.Milestones);
+        Assert.Equal([null, Utc], order.Snoozes);
         Assert.All(order.Reminders, r => Assert.Equal(DateTimeKind.Utc, r.Kind));
     }
 
@@ -294,9 +306,10 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
         db.Entities.Add(new LocalKindOrder {OrderDate = Local, Reminders = [Local]});
 
         // Intentional: the HasDateTimeKind(Local) exemption applies to the property's own value only (OrderDate above is
-        // a Local value on a Local-kind property). Elements of a collection property are created without the property,
-        // so they always get the default strict serializer, as before this feature.
-        AssertRejected(() => db.SaveChanges());
+        // a Local value on a Local-kind property). Elements of a collection property are created without the property's
+        // DateTimeKind configuration, so they always get the default strict serializer, as before this feature; the
+        // message names the property all the same.
+        AssertRejected(() => db.SaveChanges(), "'LocalKindOrder.Reminders' with Kind=Local");
     }
 
     private class AttributedOrder : BaseIdEntity

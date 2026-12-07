@@ -88,8 +88,9 @@ public sealed class BsonSerializerFactory
     internal IBsonSerializer CreateEntitySerializer(IReadOnlyEntityType entityType) =>
         CreateGenericSerializer(typeof(EntitySerializer<>), [entityType.ClrType], entityType, this);
 
-    // namedProperty only feeds error messages (a value converter's provider type is serialized without the property, so that
-    // the property's DateTimeKind configuration keeps being ignored there, as it always was).
+    // namedProperty only feeds error messages (a value converter's provider type, and the elements of an array or collection,
+    // are serialized without the property, so that the property's DateTimeKind configuration keeps being ignored there, as it
+    // always was; the message still names the property).
     internal IBsonSerializer CreateTypeSerializer(
         Type type, IReadOnlyProperty? property = null, IReadOnlyProperty? namedProperty = null)
         => type switch
@@ -122,13 +123,14 @@ public sealed class BsonSerializerFactory
             _ when type == typeof(BinaryVectorPackedBit) => BinaryVectorPackedBitSerializer,
             _ when type.IsEnum => EnumSerializer.Create(type),
             {IsArray: true}
-                => GetArraySerializer(type, CreateTypeSerializer(type.GetElementType()!)),
+                => GetArraySerializer(type, CreateTypeSerializer(type.GetElementType()!, namedProperty: property ?? namedProperty)),
             {IsGenericType: true} when type.GetGenericTypeDefinition() == typeof(Nullable<>)
                 => GetNullableSerializer(type.GetGenericArguments()[0], property, namedProperty),
             {IsGenericType: true} when SupportsDictionary(type)
                 => GetDictionarySerializer(type),
             {IsGenericType: true}
-                => GetCollectionSerializer(type, CreateTypeSerializer(type.GetGenericArguments()[0])),
+                => GetCollectionSerializer(
+                    type, CreateTypeSerializer(type.GetGenericArguments()[0], namedProperty: property ?? namedProperty)),
             {IsValueType: true, IsPrimitive: false}
                 // Adapted from BsonClassMapSerializationProvider in the C# driver
                 => (IBsonSerializer)Activator.CreateInstance(

@@ -31,6 +31,7 @@ public class BsonSerializerFactoryDateTimeTests
         public DateTime? MaybeWhen { get; set; }
         public List<DateTime> Whens { get; set; } = [];
         public DateTime[] WhenArray { get; set; } = [];
+        public List<DateTime?> MaybeWhens { get; set; } = [];
     }
 
     private static IReadOnlyEntityType Model(Action<ModelBuilder>? configure = null)
@@ -80,6 +81,40 @@ public class BsonSerializerFactoryDateTimeTests
 
         Assert.Equal([nameof(DateTimeSerializer)], ElementSerializerTypeNames(factory, entityType, "Whens"));
         Assert.Equal([nameof(DateTimeSerializer)], ElementSerializerTypeNames(factory, entityType, "WhenArray"));
+
+        // The elements get the driver's own serializer, whatever the property.
+        Assert.Same(DateTimeSerializer.Instance, ElementSerializer(factory, entityType, "Whens"));
+        Assert.Same(DateTimeSerializer.Instance, ElementSerializer(factory, entityType, "WhenArray"));
+        var nullableElement = Assert.IsType<NullableSerializer<DateTime>>(ElementSerializer(factory, entityType, "MaybeWhens"));
+        Assert.Same(DateTimeSerializer.Instance, nullableElement.ValueSerializer);
+    }
+
+    private static object ElementSerializer(BsonSerializerFactory factory, IReadOnlyEntityType entityType, string propertyName)
+    {
+        var serializer = factory.CreateTypeSerializer(entityType.FindProperty(propertyName)!);
+        return Assert.Single(serializer.GetType().GetProperties(), p => p.Name == "ItemSerializer").GetValue(serializer)!;
+    }
+
+    public static TheoryData<string, object> NonUtcCollections
+        => new()
+        {
+            {"Whens", new List<DateTime> {DateTime.UtcNow, new(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified)}},
+            {"WhenArray", new[] {new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Local)}},
+            {"MaybeWhens", new List<DateTime?> {null, new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified)}}
+        };
+
+    [Theory]
+    [MemberData(nameof(NonUtcCollections))]
+    public void Collection_and_array_elements_name_the_property_when_rejecting(string propertyName, object value)
+    {
+        var entityType = Model();
+        var serializer = new BsonSerializerFactory().CreateTypeSerializer(entityType.FindProperty(propertyName)!);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => Serialize(serializer, value));
+        Assert.StartsWith($"Cannot write DateTime for property 'Entity.{propertyName}' with Kind=", exception.Message);
+
+        // The opt-out writes them, through the host's time zone as before.
+        Serialize(new BsonSerializerFactory(() => true).CreateTypeSerializer(entityType.FindProperty(propertyName)!), value);
     }
 
     [Fact]
@@ -139,7 +174,7 @@ public class BsonSerializerFactoryDateTimeTests
         Assert.Same(DateTimeSerializer.Instance, BsonSerializerFactory.NonValidating.CreateTypeSerializer(typeof(DateTime)));
     }
 
-    private static void Serialize(MongoDB.Bson.Serialization.IBsonSerializer serializer, DateTime value)
+    private static void Serialize(MongoDB.Bson.Serialization.IBsonSerializer serializer, object value)
     {
         var document = new MongoDB.Bson.BsonDocument();
         using var writer = new MongoDB.Bson.IO.BsonDocumentWriter(document);
