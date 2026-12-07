@@ -101,7 +101,10 @@ for every execution with the `QueryContext`, so parameter values are known:
 
 - every constant, every query parameter (replaced by its value there), and every `DateTime` expression that references
   nothing from the documents, which the driver would evaluate on the client (`new DateTime(2008, 10, 24)`, `DateTime.Now`,
-  `DateTime.Now.ToUniversalTime()`; the evaluated value is what is checked, not its parts);
+  `DateTime.Now.AddDays(-1)`, `DateTime.Now.ToUniversalTime()`; the evaluated value is what is checked, not its parts).
+  An expression that references nothing from the documents but evaluates to something other than a `DateTime`
+  (`DateTime.Now.Year`, a `TimeSpan` difference, a `bool` comparison) is not checked: the driver sends only its value, so
+  no `DateTime` is sent;
 - each element of a sequence of `DateTime` or `DateTime?` (a `Contains` list);
 - this covers query filters and projections, the filters of `ExecuteUpdate`/`ExecuteDelete`, and the bodies of
   `ExecuteUpdate` setters that read the document, which are all translated through this visitor.

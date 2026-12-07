@@ -229,6 +229,122 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         AssertRejected(() => db.Entities.Where(e => e.Offset.DateTime == local).ToList(), "Kind=Local");
     }
 
+    // The driver evaluates on the client the largest part of the query that reads nothing from the documents. When that
+    // value is not a DateTime (DateTime.Now.Year, a TimeSpan difference, a bool), no DateTime is sent, so none is checked.
+
+    private class Dated : BaseIdEntity
+    {
+        public string Name { get; set; } = "";
+        public int Year { get; set; }
+        public bool Flag { get; set; }
+        public int Count { get; set; }
+        public TimeSpan Span { get; set; }
+        public DateTime Date { get; set; }
+    }
+
+    // Rows "a" and "b" hold the current local and Utc year, so a query comparing with either year finds them.
+    private (IMongoCollection<Dated> Collection, Func<int, string[]> WithYear) SeedDated(
+        object? variant = null, [CallerMemberName] string? name = null)
+    {
+        var collection = Database.CreateCollection<Dated>(name, variant);
+        var localYear = DateTime.Now.Year;
+        var utcYear = DateTime.UtcNow.Year;
+        using var db = SingleEntityDbContext.Create(collection);
+        db.Entities.Add(new Dated {Name = "a", Year = localYear, Flag = true, Count = 1, Span = TimeSpan.FromDays(1), Date = B});
+        db.Entities.Add(new Dated {Name = "b", Year = utcYear, Flag = false, Count = 2, Span = TimeSpan.FromDays(2), Date = B.AddDays(1)});
+        db.Entities.Add(new Dated {Name = "c", Year = 1999, Flag = true, Count = 3, Span = TimeSpan.Zero, Date = B.AddDays(3)});
+        db.Entities.Add(new Dated {Name = "d", Year = 50000, Flag = false, Count = 4, Span = TimeSpan.FromDays(3), Date = B.AddDays(5)});
+        db.SaveChanges();
+        return (collection, year => new[] {("a", localYear), ("b", utcYear)}.Where(r => r.Item2 == year).Select(r => r.Item1).ToArray());
+    }
+
+    private static SingleEntityDbContext<Dated> DatedContext(IMongoCollection<Dated> collection, bool allowNonUtc)
+        => SingleEntityDbContext.Create(collection, optionsBuilderAction: allowNonUtc ? AllowNonUtc(collection) : null);
+
+    private static string[] Names(IQueryable<Dated> query)
+        => query.Select(e => e.Name).AsEnumerable().Order().ToArray();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_int_compared_with_the_year_of_DateTime_Now(bool allowNonUtc)
+    {
+        var (collection, withYear) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+
+        Assert.Equal(withYear(DateTime.Now.Year), Names(db.Entities.Where(e => e.Year == DateTime.Now.Year)));
+        Assert.Equal(withYear(DateTime.UtcNow.Year), Names(db.Entities.Where(e => e.Year == DateTime.UtcNow.Year)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_DateTime_Now_compared_with_a_Utc_parameter(bool allowNonUtc)
+    {
+        var (collection, _) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+        var utc = B;
+
+        Assert.Equal(["a", "b", "c", "d"], Names(db.Entities.Where(e => DateTime.Now > utc)));
+        Assert.Equal(["c", "d"], Names(db.Entities.Where(e => e.Count > 2 && DateTime.Now > utc)));
+        Assert.Empty(Names(db.Entities.Where(e => DateTime.Now < utc)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_int_compared_with_the_days_since_a_new_DateTime(bool allowNonUtc)
+    {
+        var (collection, _) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+
+        Assert.Equal(["a", "b", "c"], Names(db.Entities.Where(e => e.Year < (DateTime.UtcNow - new DateTime(2000, 1, 1)).Days)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Where_TimeSpan_bool_and_DateOnly_values_computed_from_DateTime_values(bool allowNonUtc)
+    {
+        var (collection, withYear) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+        var utc = B;
+
+        Assert.Equal(["c", "d"], Names(db.Entities.Where(e => e.Count > 2 && DateTime.Now - utc > TimeSpan.Zero)));
+        Assert.Equal(
+            ["a"],
+            Names(db.Entities.Where(e => e.Span == new DateTime(DateTime.Now.Year, 1, 2) - new DateTime(DateTime.Now.Year, 1, 1))));
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => e.Flag == (DateTime.Now.Year > 2000))));
+        Assert.Equal(withYear(DateTime.Now.Year), Names(db.Entities.Where(e => e.Year == DateOnly.FromDateTime(DateTime.Now).Year)));
+    }
+
+    [Fact]
+    public void DateTime_values_evaluated_by_the_driver_are_still_checked_next_to_non_DateTime_ones()
+    {
+        var (collection, _) = SeedDated();
+        using var db = DatedContext(collection, allowNonUtc: false);
+
+        AssertRejected(() => db.Entities.Where(e => e.Date > DateTime.Now).ToList(), "Dated.Date");
+        AssertRejected(() => db.Entities.Where(e => e.Date == new DateTime(2020, 1, 1)).ToList(), "Kind=Unspecified");
+        AssertRejected(() => db.Entities.Where(e => e.Date.AddDays(1) > DateTime.Now).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => e.Date > DateTime.Now.AddDays(-1)).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => e.Year == DateTime.Now.Year && e.Date > DateTime.Now).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Select(e => new {Now = DateTime.Now}).ToList(), "Kind=Local");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Value_computed_from_the_row_is_not_evaluated_by_the_driver(bool allowNonUtc)
+    {
+        var (collection, _) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+        var utc = B.AddDays(4);
+
+        Assert.Equal(["c", "d"], Names(db.Entities.Where(e => e.Date.AddDays(e.Count) > utc)));
+        Assert.Equal(["d"], Names(db.Entities.Where(e => e.Year > DateTime.Now.Year + e.Count)));
+    }
+
     // A Local-kind property keeps accepting Local values in queries where the value is compared directly with it.
 
     private class LocalEvent : BaseIdEntity

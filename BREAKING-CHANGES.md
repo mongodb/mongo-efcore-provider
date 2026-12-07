@@ -16,7 +16,7 @@ The provider throws `InvalidOperationException` when it would convert a `DateTim
 
 - inserts, updates and replaces, including owned entities, `DateTime?`, and collections or arrays of `DateTime`;
 - query constants and parameters wherever they appear in a query: compared with a property, next to a computed value such as `e.Date.AddDays(1)`, as the receiver of a method such as `start.AddDays(e.Count)`, compared with `DateTimeOffset.UtcDateTime`, in a projection, a conditional or a `??`, and each element of a list used with `Contains`;
-- `DateTime` values that a query computes without reading the documents, which the driver evaluates on the client, such as `new DateTime(2008, 10, 24)` or `DateTime.Now` written in the query. The evaluated value is what counts: `DateTime.Now.ToUniversalTime()` and `DateTime.UtcNow` are accepted;
+- `DateTime` values that a query computes without reading the documents, which the driver evaluates on the client, such as `new DateTime(2008, 10, 24)` or `DateTime.Now` written in the query. The evaluated value is what counts: `DateTime.Now.ToUniversalTime()` and `DateTime.UtcNow` are accepted, `DateTime.Now.AddDays(-1)` is not. An expression that evaluates to something other than a `DateTime`, such as `DateTime.Now.Year` or `DateTime.Now - start`, is not checked, because no `DateTime` is sent;
 - `ExecuteUpdate` and `ExecuteDelete` filters, and `ExecuteUpdate` setter values, including values inside a setter that reads the document such as `s.SetProperty(o => o.Due, o => start.AddDays(o.Days))` (EF Core 9 and later).
 
 Queries that compare two `DateTime` values from the documents (for example `e.Date > e.Other`, `e.Date.AddDays(1) > e.Other`, `e.Optional ?? e.Date`) are unaffected.

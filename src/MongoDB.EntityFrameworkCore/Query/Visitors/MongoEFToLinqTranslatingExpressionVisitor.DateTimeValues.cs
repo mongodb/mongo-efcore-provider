@@ -35,9 +35,11 @@ namespace MongoDB.EntityFrameworkCore.Query.Visitors;
 /// driver serializers. So a non-Utc value cannot be caught when it is serialized; it is caught here instead, where it enters
 /// the translated tree: every constant, every query parameter value (the parameter is replaced by a constant here), and
 /// every expression that driver LINQ evaluates on the client because it references nothing from the documents (for
-/// example <c>new DateTime(2008, 10, 24)</c> or <c>DateTime.Now</c>, which EF Core leaves in the tree). Each element of a
-/// sequence of <see cref="DateTime"/> (a <c>Contains</c> list) is checked too. The rule itself is
-/// <see cref="UtcDateTimeSerializer.Validate"/>; with <c>AllowNonUtcDateTimes()</c> nothing is checked.
+/// example <c>new DateTime(2008, 10, 24)</c> or <c>DateTime.Now</c>, which EF Core leaves in the tree); such an expression
+/// whose value cannot be a <see cref="DateTime"/>, such as <c>DateTime.Now.Year</c>, sends no <see cref="DateTime"/>, so
+/// nothing inside it is checked. Each element of a sequence of <see cref="DateTime"/> (a <c>Contains</c> list) is checked
+/// too. The rule itself is <see cref="UtcDateTimeSerializer.Validate"/>; with <c>AllowNonUtcDateTimes()</c> nothing is
+/// checked.
 /// <para>
 /// A value compared directly with a property (<c>==</c>, <c>!=</c>, <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c>,
 /// <c>Equals</c>, or as an element of a <c>Contains</c> list) is serialized by the driver with that property's serializer,
@@ -153,8 +155,9 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             : null;
     }
 
-    // Set while visiting the inside of an expression whose value was validated as a whole by Visit, so that its parts (for
-    // example the Local DateTime.Now in DateTime.Now.ToUniversalTime()) are not validated on their own.
+    // Set while visiting the inside of an expression that the driver evaluates as a whole, so that its parts (for example the
+    // Local DateTime.Now in DateTime.Now.ToUniversalTime() or in DateTime.Now.Year) are not validated on their own: Visit
+    // validates the value of such an expression when it is a DateTime, and nothing when it cannot be one.
     private bool _insideEvaluatedDateTimeValue;
 
     /// <inheritdoc />
@@ -162,13 +165,19 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     {
         if (expression == null
             || _insideEvaluatedDateTimeValue
-            || !ValidatesDateTimes
-            || !IsDriverEvaluatedDateTimeValue(expression))
+            || !ValidatesDateTimes)
         {
             return VisitCore(expression);
         }
 
-        ValidateDateTimeValue(expression, EvaluateDriverEvaluatedValue(expression));
+        if (IsDriverEvaluatedDateTimeValue(expression))
+        {
+            ValidateDateTimeValue(expression, EvaluateDriverEvaluatedValue(expression));
+        }
+        else if (!IsDriverEvaluatedNonDateTimeValue(expression))
+        {
+            return VisitCore(expression);
+        }
 
         _insideEvaluatedDateTimeValue = true;
         try
@@ -194,6 +203,34 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
            && !typeof(IQueryable).IsAssignableFrom(expression.Type)
            && CanHoldDateTimes(expression.Type)
            && DriverEvaluationFinder.CanBeEvaluated(expression);
+
+    /// <summary>
+    /// <see langword="true"/> for an expression, other than a constant or a query parameter, that references nothing from the
+    /// documents and whose value cannot be or contain a <see cref="DateTime"/>, such as <c>DateTime.Now.Year</c>,
+    /// <c>DateTime.Now - start</c> or <c>DateTime.Now &gt; start</c>: driver LINQ evaluates it on the client and sends only
+    /// that value, so no <see cref="DateTime"/> inside it is sent.
+    /// </summary>
+    private static bool IsDriverEvaluatedNonDateTimeValue(Expression expression)
+        => expression is not (ConstantExpression or ParameterExpression or LambdaExpression)
+           && !IsQueryParameter(expression)
+           && CannotHoldDateTimes(expression.Type)
+           && DriverEvaluationFinder.CanBeEvaluated(expression);
+
+    // Types the driver never serializes as a DateTime. Anything else (object, an interface DateTime implements, a sequence,
+    // or a class, struct or anonymous type that may have a DateTime member) is not assumed to be free of DateTimes.
+    private static bool CannotHoldDateTimes(Type type)
+    {
+        type = type.UnwrapNullableType();
+        return type.IsPrimitive
+               || type.IsEnum
+               || type == typeof(string)
+               || type == typeof(decimal)
+               || type == typeof(Guid)
+               || type == typeof(TimeSpan)
+               || type == typeof(DateOnly)
+               || type == typeof(TimeOnly)
+               || type == typeof(DateTimeOffset);
+    }
 
     private object? EvaluateDriverEvaluatedValue(Expression expression)
     {
