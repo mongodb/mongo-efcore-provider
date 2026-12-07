@@ -361,18 +361,21 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         bool ICollection<DateTime>.Remove(DateTime item) => throw new NotSupportedException();
     }
 
-    // A sequence of its own type, which a list cannot stand for.
-    private sealed class CountingSequence(params DateTime[] values) : IEnumerable<DateTime>
+    // A sequence of its own type, which a list cannot stand for, that yields its values only the first time it is enumerated.
+    private sealed class OneShotSequence(params DateTime[] values) : IEnumerable<DateTime>
     {
         public int Passes { get; private set; }
 
         public IEnumerator<DateTime> GetEnumerator()
-        {
-            Passes++;
-            return ((IEnumerable<DateTime>)values).GetEnumerator();
-        }
+            => (++Passes == 1 ? values : []).AsEnumerable().GetEnumerator();
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static DateTime CountKey(StrongBox<int> calls, DateTime value)
+    {
+        calls.Value++;
+        return value;
     }
 
     [Theory]
@@ -407,10 +410,26 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         Assert.Equal(["a", "b"], Names(db.Entities.Where(e => Counted(enumerations, nullableValues).Contains(e.NDate))));
         Assert.Equal(1, enumerations.Value);
 
-        // A list cannot stand for a sequence of another type, so the driver enumerates it again after the check.
-        var custom = new CountingSequence(B, B.AddDays(3));
+        // A sequence of a type of its own, which a list cannot stand for, is sent as the sequence the method takes.
+        var custom = new OneShotSequence(B, B.AddDays(3));
         Assert.Equal(["a", "c"], Names(db.Entities.Where(e => custom.Contains(e.Date))));
-        Assert.Equal(allowNonUtc ? 1 : 2, custom.Passes);
+        Assert.Equal(1, custom.Passes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_ordered_sequence_of_DateTime_values_is_enumerated_once_per_execution(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+
+        // An IOrderedEnumerable<DateTime>, which a list cannot stand for either. Sorting runs the key selector once per element
+        // and pass.
+        var keyCalls = new StrongBox<int>();
+        var ordered = new[] {B.AddDays(3), B}.OrderBy(d => CountKey(keyCalls, d));
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => ordered.Contains(e.Date))));
+        Assert.Equal(2, keyCalls.Value);
     }
 
     [Fact]
@@ -421,8 +440,60 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         var dates = new Queue<DateTime>([B, Unspecified]);
         var nullableDates = new Queue<DateTime?>([null, Local]);
 
+        var custom = new OneShotSequence(B, Unspecified);
+        var ordered = new[] {Local, B}.OrderBy(d => d);
+
         AssertRejected(() => db.Entities.Where(e => Drain(dates).Contains(e.Date)).ToList(), "Kind=Unspecified");
         AssertRejected(() => db.Entities.Where(e => Drain(nullableDates).Contains(e.NDate)).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => custom.Contains(e.Date)).ToList(), "Kind=Unspecified");
+        AssertRejected(() => db.Entities.Where(e => ordered.Contains(e.Date)).ToList(), "Kind=Local");
+    }
+
+    // A list of objects is checked the same way: each element that is a DateTime.
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Contains_with_a_list_of_objects_holding_DateTime_values(bool allowNonUtc)
+    {
+        var collection = SeedEvents(allowNonUtc);
+        using var db = Context(collection, allowNonUtc);
+        object[] array = [B, B.AddDays(3)];
+        IEnumerable<object> sequence = new List<object> {B.AddDays(1)};
+        var oneShot = new Queue<object>([B, B.AddDays(1)]);
+
+        Assert.Equal(["a", "c"], Names(db.Entities.Where(e => array.Contains((object)e.Date))));
+        Assert.Equal(["b"], Names(db.Entities.Where(e => sequence.Contains((object)e.Date))));
+        Assert.Equal(["a", "b"], Names(db.Entities.Where(e => Drain(oneShot).Contains((object)e.Date))));
+    }
+
+    [Fact]
+    public void Contains_with_a_list_of_objects_holding_a_non_utc_DateTime_is_rejected()
+    {
+        var collection = SeedEvents();
+        using var db = Context(collection, allowNonUtc: false);
+        object[] array = [B, Local];
+        IEnumerable<object> sequence = new List<object> {Unspecified};
+
+        AssertRejected(() => db.Entities.Where(e => array.Contains((object)e.Date)).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => sequence.Contains((object)e.Date)).ToList(), "Kind=Unspecified");
+
+        var oneShot = new Queue<object>([Local]);
+        AssertRejected(() => db.Entities.Where(e => Drain(oneShot).Contains((object)e.Date)).ToList(), "Kind=Local");
+    }
+
+    [Fact]
+    public void Opt_out_sends_a_list_of_objects_holding_non_utc_DateTime_values_through_the_host_zone()
+    {
+        var collection = SeedEvents();
+        using var lenient = Context(collection, allowNonUtc: true);
+        using var strict = Context(collection, allowNonUtc: false);
+        object[] local = [DateTime.SpecifyKind(B, DateTimeKind.Local)];
+        object[] localAsUtc = [DateTime.SpecifyKind(B, DateTimeKind.Local).ToUniversalTime()];
+
+        Assert.Equal(
+            Names(strict.Entities.Where(e => localAsUtc.Contains((object)e.Date))),
+            Names(lenient.Entities.Where(e => local.Contains((object)e.Date))));
     }
 
     [Theory]
@@ -812,6 +883,10 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         // Compared with a property that is not Local-kind: the message names the property.
         AssertRejected(() => db.Entities.Where(e => e.Date == local).ToList(), "LocalEvent.Date");
         AssertRejected(() => db.Entities.Where(e => local > e.Date).ToList(), "Kind=Local");
+        // A lambda parameter named like a query parameter (EF Core 8 and 9 name those "__...") is still a lambda parameter, so
+        // the comparison in it is not one the driver evaluates without the documents.
+        var utcs = new List<DateTime> {Utc};
+        AssertRejected(() => db.Entities.Where(e => utcs.Any(__d => __d > local)).ToList(), "Kind=Local");
 
         // Next to a computed value, as the receiver of a method, or in a projection, conditional, coalesce or list.
         AssertRejected(() => db.Entities.Where(e => e.LocalDate.AddDays(1) > local).ToList(), "Kind=Local");
@@ -945,6 +1020,7 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         public string Name { get; set; } = "";
         public SharedSlot Owned { get; set; } = new();
         public List<SharedSlot> Slots { get; set; } = [];
+        public List<SharedSlot> Others { get; set; } = [];
     }
 
     private class SharedSlot
@@ -952,8 +1028,8 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         public DateTime When { get; set; }
     }
 
-    // localSlots: Slots.When is Local-kind and Owned.When is not; otherwise the other way round. ownsManyFirst: the order in
-    // which the two ownerships are configured.
+    // localSlots: Slots.When is Local-kind and Owned.When and Others.When are not; otherwise the other way round. ownsManyFirst:
+    // the order in which the ownerships are configured.
     private static Action<ModelBuilder> ConfigureItem(bool localSlots, bool ownsManyFirst)
         => mb => mb.Entity<Item>(b =>
         {
@@ -975,6 +1051,14 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
                 OwnsSlots();
             }
 
+            b.OwnsMany(i => i.Others, o =>
+            {
+                if (!localSlots)
+                {
+                    o.Property(s => s.When).HasDateTimeKind(DateTimeKind.Local);
+                }
+            });
+
             void OwnsSlots()
                 => b.OwnsMany(i => i.Slots, o =>
                 {
@@ -985,8 +1069,8 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
                 });
         });
 
-    // Row "a" holds the base value and row "b" a day later, in both ownerships: Local values for the Local-kind one, Utc for
-    // the other.
+    // Row "a" holds the base value and row "b" a day later, in every ownership: Local values for the Local-kind ones, Utc for
+    // the others.
     private IMongoCollection<Item> SeedItems(bool localSlots, bool ownsManyFirst, object? variant, [CallerMemberName] string? name = null)
     {
         var collection = Database.CreateCollection<Item>(name, [localSlots, ownsManyFirst, variant]);
@@ -1000,7 +1084,12 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         {
             var owned = (localSlots ? Utc : Local).AddDays(days);
             var slot = (localSlots ? Local : Utc).AddDays(days);
-            db.Entities.Add(new Item {Name = n, Owned = new SharedSlot {When = owned}, Slots = [new SharedSlot {When = slot}]});
+            db.Entities.Add(
+                new Item
+                {
+                    Name = n, Owned = new SharedSlot {When = owned}, Slots = [new SharedSlot {When = slot}],
+                    Others = [new SharedSlot {When = owned}]
+                });
         }
     }
 
@@ -1042,12 +1131,7 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
             AssertRejected(() => db.Entities.Where(i => i.Slots.Any(s => s.When < DateTime.Now)).ToList(), slots);
             AssertRejected(() => db.Entities.Where(i => i.Slots.Select(s => s.When).Contains(local)).ToList(), slots);
             AssertRejected(() => db.Entities.Where(i => i.Slots.Any(s => locals.Contains(s.When))).ToList(), slots);
-#if !EF8 && !EF9
-            // Not on EF Core 8 and 9, where this is not checked at all: the provider rewrites the Contains into an Any whose
-            // lambda parameter is named "__x", which looks like a query parameter there (EF Core 8 and 9 name query
-            // parameters "__..."), so the comparison is taken for one the driver evaluates without reading the documents.
             AssertRejected(() => db.Entities.Where(i => i.Slots.Contains(localSlot)).ToList(), slots);
-#endif
             Assert.Equal(["a"], Names(db.Entities.Where(i => i.Owned.When == local)));
             Assert.Equal(["a", "b"], Names(db.Entities.Where(i => i.Owned.When < DateTime.Now)));
         }
@@ -1057,6 +1141,17 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         var slotUtc = localSlots ? Local.ToUniversalTime() : Utc;
         Assert.Equal(["a"], Names(db.Entities.Where(i => i.Owned.When == ownedUtc)));
         Assert.Equal(["b"], Names(db.Entities.Where(i => i.Slots.Any(s => s.When > slotUtc))));
+
+        // Where the provider cannot tell which ownership the value is compared with (a sequence built from two ownerships
+        // configured differently, or an element taken out of a collection), a Local value is rejected and no property is named.
+        const string unnamed = "Cannot write DateTime with Kind=Local;";
+        AssertRejected(() => db.Entities.Where(i => i.Slots.Concat(i.Others).Any(s => s.When == local)).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Others.Concat(i.Slots).Any(s => s.When == local)).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Slots.Union(i.Others).Any(s => s.When == local)).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Slots[0].When == local).ToList(), unnamed);
+        AssertRejected(() => db.Entities.Where(i => i.Slots.First().When == local).ToList(), unnamed);
+        Assert.Equal(["a"], Names(db.Entities.Where(i => i.Slots[0].When == slotUtc)));
+        Assert.Equal(["a"], Names(db.Entities.Where(i => i.Slots.Concat(i.Others).Any(s => s.When == slotUtc))));
     }
 
     [Theory]

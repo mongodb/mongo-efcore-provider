@@ -298,8 +298,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
                 {
                     if (_queryContext.ParameterValues.TryGetValue(parameterExpression.Name, out var value))
                     {
-                        return Expression.Constant(ValidateDateTimeValue(parameterExpression, value))
-                            .ConvertIfRequired(expression.Type);
+                        var sent = ValidateDateTimeValue(parameterExpression, value, out var sentType);
+                        return Expression.Constant(sent).ConvertIfRequired(sentType);
                     }
                 }
 
@@ -307,8 +307,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
 #else
             case QueryParameterExpression queryParameterExpression:
                 var parameterValue = _queryContext.Parameters[queryParameterExpression.Name];
-                return Expression.Constant(ValidateDateTimeValue(queryParameterExpression, parameterValue))
-                    .ConvertIfRequired(expression.Type);
+                var sentValue = ValidateDateTimeValue(queryParameterExpression, parameterValue, out var sentValueType);
+                return Expression.Constant(sentValue).ConvertIfRequired(sentValueType);
 #endif
 
             // Wrap OfType<T> with As(serializer) to re-attach the custom serializer in LINQ3
@@ -1622,7 +1622,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
         var constantValue = TryEvaluateToConstant(item);
         if (constantValue != null)
         {
-            var parameter = Expression.Parameter(elementType, "__x");
+            // Not "__x": EF Core 8 and 9 name query parameters "__...".
+            var parameter = Expression.Parameter(elementType, "element");
             var predicate = CreateEntityEqualityExpression(parameter, constantValue, properties, entityType.IsOwned());
             var lambda = Expression.Lambda(predicate, parameter);
 

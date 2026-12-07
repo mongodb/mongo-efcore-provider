@@ -65,6 +65,9 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     // in several places, each configured differently.
     private readonly Dictionary<ParameterExpression, Expression> _lambdaParameterSources = new();
 
+    // The parameter type of the method each constant or query parameter value is passed to (see RecordValueArgumentTypes).
+    private readonly Dictionary<Expression, Type> _valueArgumentTypes = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>
     /// The property a value is compared with. <see cref="Named"/> is <see langword="false"/> when the property stands for every
     /// entity type sharing its CLR type, because which one the query reads could not be found; they are then all configured
@@ -79,6 +82,9 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     // Whether the driver evaluates a node depends on nothing but the node, so it is found once per node: Visit asks for every
     // node in turn, which without this would walk a deep tree (a long && or || chain) again at every level.
     private readonly Dictionary<Expression, bool> _driverEvaluatedNodes = new(ReferenceEqualityComparer.Instance);
+
+    // IsQueryParameter as a delegate, for DriverEvaluationFinder; created once per visitor.
+    private Func<Expression, bool>? _isQueryParameter;
 
     private bool ValidatesDateTimes => !_bsonSerializerFactory.AllowNonUtcDateTimes;
 
@@ -200,12 +206,13 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
         if (expression is MethodCallExpression call)
         {
             RecordLambdaParameterSources(call);
+            RecordValueArgumentTypes(call);
         }
 
         if (IsDriverEvaluatedDateTimeValue(expression))
         {
             var evaluated = TryEvaluateDriverEvaluatedValue(expression, out var value);
-            ValidateDateTimeValue(expression, value);
+            ValidateDateTimeValue(expression, value, out _);
 
             // Send the value checked, rather than leave the driver to evaluate the expression again: code in it then runs once
             // per execution, and the value sent is the value checked. The constant is not visited: it was checked above,
@@ -243,7 +250,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
            && expression.Type != typeof(object)
            && !typeof(IQueryable).IsAssignableFrom(expression.Type)
            && CanHoldDateTimes(expression.Type)
-           && DriverEvaluationFinder.CanBeEvaluated(expression, _driverEvaluatedNodes);
+           && DriverEvaluationFinder.CanBeEvaluated(expression, _driverEvaluatedNodes, _isQueryParameter ??= IsQueryParameter);
 
     /// <summary>
     /// <see langword="true"/> for an expression, other than a constant or a query parameter, that references nothing from the
@@ -255,7 +262,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
         => expression is not (ConstantExpression or ParameterExpression or LambdaExpression)
            && !IsQueryParameter(expression)
            && CannotHoldDateTimes(expression.Type)
-           && DriverEvaluationFinder.CanBeEvaluated(expression, _driverEvaluatedNodes);
+           && DriverEvaluationFinder.CanBeEvaluated(expression, _driverEvaluatedNodes, _isQueryParameter ??= IsQueryParameter);
 
     // Types the driver never serializes as a DateTime. Anything else (object, an interface DateTime implements, a sequence,
     // or a class, struct or anonymous type that may have a DateTime member) is not assumed to be free of DateTimes.
@@ -293,7 +300,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// Mirrors what the driver's partial evaluator evaluates on the client: anything that references no lambda parameter,
     /// no EF Core query node, and none of the driver's server-side methods.
     /// </summary>
-    private sealed class DriverEvaluationFinder(Dictionary<Expression, bool> results) : System.Linq.Expressions.ExpressionVisitor
+    private sealed class DriverEvaluationFinder(Dictionary<Expression, bool> results, Func<Expression, bool> isQueryParameter)
+        : System.Linq.Expressions.ExpressionVisitor
     {
         private bool _canBeEvaluated = true;
 
@@ -301,14 +309,15 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
         /// Whether the driver evaluates <paramref name="expression"/> on the client; <paramref name="results"/> holds what is
         /// already known for each node, and gets the result for every node this visits to the end.
         /// </summary>
-        public static bool CanBeEvaluated(Expression expression, Dictionary<Expression, bool> results)
+        public static bool CanBeEvaluated(
+            Expression expression, Dictionary<Expression, bool> results, Func<Expression, bool> isQueryParameter)
         {
             if (results.TryGetValue(expression, out var known))
             {
                 return known;
             }
 
-            var finder = new DriverEvaluationFinder(results);
+            var finder = new DriverEvaluationFinder(results, isQueryParameter);
             finder.Visit(expression);
             return finder._canBeEvaluated;
         }
@@ -334,7 +343,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
 
         protected override Expression VisitParameter(ParameterExpression node)
         {
-            if (!IsQueryParameter(node))
+            if (!isQueryParameter(node))
             {
                 _canBeEvaluated = false;
             }
@@ -360,7 +369,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
 
         protected override Expression VisitExtension(Expression node)
         {
-            if (!IsQueryParameter(node))
+            if (!isQueryParameter(node))
             {
                 _canBeEvaluated = false;
             }
@@ -400,7 +409,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     {
 #if EF8 || EF9
         protected override Expression VisitParameter(ParameterExpression node)
-            => IsQueryParameter(node) && queryContext.ParameterValues.TryGetValue(node.Name!, out var value)
+            => node.Name?.StartsWith(QueryCompilationContext.QueryParameterPrefix, StringComparison.Ordinal) == true
+               && queryContext.ParameterValues.TryGetValue(node.Name, out var value)
                 ? Expression.Constant(value, node.Type)
                 : node;
 #else
@@ -417,10 +427,13 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
            || typeof(IEnumerable<DateTime>).IsAssignableFrom(type)
            || typeof(IEnumerable<DateTime?>).IsAssignableFrom(type);
 
-    private static bool IsQueryParameter(Expression expression)
+    // On EF Core 8 and 9 a query parameter is a ParameterExpression named "__..."; a lambda parameter can have such a name too,
+    // so the name must also be one of this execution's parameter values.
+    private bool IsQueryParameter(Expression expression)
 #if EF8 || EF9
         => expression is ParameterExpression { Name: { } name }
-           && name.StartsWith(QueryCompilationContext.QueryParameterPrefix, StringComparison.Ordinal);
+           && name.StartsWith(QueryCompilationContext.QueryParameterPrefix, StringComparison.Ordinal)
+           && _queryContext.ParameterValues.ContainsKey(name);
 #else
         => expression is QueryParameterExpression;
 #endif
@@ -521,6 +534,29 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     }
 
     /// <summary>
+    /// Records the type of the method parameter that each constant or query parameter argument of <paramref name="call"/> is
+    /// passed as, so that a sequence value can be sent as the list it was checked in even when its own type is one that a list
+    /// cannot stand for (see <see cref="ValidateDateTimeValue"/>).
+    /// </summary>
+    private void RecordValueArgumentTypes(MethodCallExpression call)
+    {
+        if (call.Object != null)
+        {
+            return;
+        }
+
+        var parameters = call.Method.GetParameters();
+        for (var i = 0; i < call.Arguments.Count; i++)
+        {
+            var argument = call.Arguments[i].RemoveConvert();
+            if (argument is ConstantExpression || IsQueryParameter(argument))
+            {
+                _valueArgumentTypes[argument] = parameters[i].ParameterType;
+            }
+        }
+    }
+
+    /// <summary>
     /// The entity type that <paramref name="expression"/> evaluates to: the one entity type with its CLR type, or, when several
     /// share it (an owned type owned in several places), the one found by following the navigations the expression goes
     /// through back to the query root; <see langword="null"/> if there is none or it cannot be found.
@@ -580,13 +616,36 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             MethodCallExpression call
                 when call.Method.IsEFPropertyMethod() && call.Arguments[1] is ConstantExpression { Value: string name }
                 => FindNavigationTarget(call.Arguments[0], name),
-            // An operator that keeps the elements of its source, such as Where, OrderBy, Skip or AsQueryable.
+            // An operator that keeps the elements of its sources, such as Where, OrderBy, Skip or AsQueryable, or Concat or Union
+            // of two sequences: the sources must all have the same entity type.
             MethodCallExpression { Object: null, Arguments: [var source, ..] } call
                 when (call.Method.DeclaringType == typeof(Enumerable) || call.Method.DeclaringType == typeof(Queryable))
                      && source.Type.TryGetItemType() == elementType
-                => FindSequenceElementEntityType(source),
+                => FindCommonElementEntityType(call, elementType),
             _ => null
         };
+    }
+
+    private IReadOnlyEntityType? FindCommonElementEntityType(MethodCallExpression call, Type elementType)
+    {
+        IReadOnlyEntityType? common = null;
+        foreach (var argument in call.Arguments)
+        {
+            if (argument.Type.TryGetItemType() != elementType)
+            {
+                continue;
+            }
+
+            if (FindSequenceElementEntityType(argument) is not { } entityType
+                || common != null && common != entityType)
+            {
+                return null;
+            }
+
+            common = entityType;
+        }
+
+        return common;
     }
 
     private IReadOnlyEntityType? FindNavigationTarget(Expression owner, string navigationName)
@@ -620,16 +679,24 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     }
 
     /// <summary>
-    /// Validates a constant or query parameter value entering the translated tree: a <see cref="DateTime"/>, or each element of
-    /// a <see cref="DateTime"/> or <see cref="Nullable{DateTime}"/> sequence (a <c>Contains</c> list).
+    /// Validates a constant or query parameter value entering the translated tree: a <see cref="DateTime"/>, each element of
+    /// a <see cref="DateTime"/> or <see cref="Nullable{DateTime}"/> sequence (a <c>Contains</c> list), or each
+    /// <see cref="DateTime"/> element of a sequence declared of objects.
     /// </summary>
+    /// <param name="node">The constant or query parameter.</param>
+    /// <param name="value">Its value.</param>
+    /// <param name="type">
+    /// The type of the constant to send: <paramref name="node"/>'s type, or, when a list is sent in place of a sequence of
+    /// another type, the type of the method parameter the sequence is passed as.
+    /// </param>
     /// <returns>
     /// The value to send in place of <paramref name="value"/>: the value itself, or, for a sequence that is not a collection
     /// (such as an iterator, which may run code or yield its elements only once), the list it was enumerated into and which
-    /// was checked, when that list can stand for <paramref name="node"/>'s type.
+    /// was checked, when that list can stand for <paramref name="node"/>'s type or for the method parameter it is passed as.
     /// </returns>
-    private object? ValidateDateTimeValue(Expression node, object? value)
+    private object? ValidateDateTimeValue(Expression node, object? value, out Type type)
     {
+        type = node.Type;
         if (value == null || !ValidatesDateTimes || _insideEvaluatedDateTimeValue)
         {
             return value;
@@ -643,7 +710,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             case IQueryable:
                 return value;
             case IEnumerable<DateTime> dateTimes:
-                dateTimes = Materialize(dateTimes, node.Type);
+                dateTimes = Materialize(dateTimes, ref type);
                 foreach (var dateTime in dateTimes)
                 {
                     ValidateDateTime(node, dateTime);
@@ -651,7 +718,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
 
                 return dateTimes;
             case IEnumerable<DateTime?> dateTimes:
-                dateTimes = Materialize(dateTimes, node.Type);
+                dateTimes = Materialize(dateTimes, ref type);
                 foreach (var dateTime in dateTimes)
                 {
                     if (dateTime.HasValue)
@@ -661,15 +728,50 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
                 }
 
                 return dateTimes;
+            // A sequence declared of objects (an object[] used with Contains, for example) may hold DateTime values, which the
+            // driver serializes as such. One that would have to be enumerated twice is not checked, as before.
+            case IEnumerable<object?> objects when node.Type.TryGetItemType() == typeof(object):
+                var materialized = Materialize(objects, ref type);
+                if (ReferenceEquals(materialized, objects) && objects is not (ICollection<object?> or IReadOnlyCollection<object?>))
+                {
+                    return value;
+                }
+
+                foreach (var element in materialized)
+                {
+                    if (element is DateTime dateTime)
+                    {
+                        ValidateDateTime(node, dateTime);
+                    }
+                }
+
+                return materialized;
             default:
                 return value;
         }
 
-        // A sequence of another type (List<T> cannot stand for it) is enumerated again by the driver.
-        static IEnumerable<T> Materialize<T>(IEnumerable<T> values, Type type)
-            => values is ICollection<T> or IReadOnlyCollection<T> || !type.IsAssignableFrom(typeof(List<T>))
-                ? values
-                : values.ToList();
+        // A sequence of a type that a list can stand for neither as itself nor as the method parameter it is passed as is
+        // enumerated again by the driver.
+        IEnumerable<T> Materialize<T>(IEnumerable<T> values, ref Type sentType)
+        {
+            if (values is ICollection<T> or IReadOnlyCollection<T>)
+            {
+                return values;
+            }
+
+            if (!sentType.IsAssignableFrom(typeof(List<T>)))
+            {
+                if (!_valueArgumentTypes.TryGetValue(node, out var parameterType)
+                    || !parameterType.IsAssignableFrom(typeof(List<T>)))
+                {
+                    return values;
+                }
+
+                sentType = parameterType;
+            }
+
+            return values.ToList();
+        }
     }
 
     private void ValidateDateTime(Expression node, DateTime value)
@@ -706,7 +808,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// <inheritdoc />
     protected override Expression VisitConstant(ConstantExpression node)
     {
-        var value = ValidateDateTimeValue(node, node.Value);
-        return base.VisitConstant(ReferenceEquals(value, node.Value) ? node : Expression.Constant(value, node.Type));
+        var value = ValidateDateTimeValue(node, node.Value, out var type);
+        return base.VisitConstant(ReferenceEquals(value, node.Value) ? node : Expression.Constant(value, type));
     }
 }
