@@ -1754,15 +1754,6 @@ public class OwnedEntityTests(TemporaryDatabaseFixture database)
         }
 
         using var db2 = SingleEntityDbContext.Create(collection);
-        if (TestQueryProvider.IsDriverLinq)
-        {
-            // Fails: DriverLinq regression. Released versions ran this query; the driver-LINQ path now cannot bind the
-            // projected member ("The property 'CountBlog.N' could not be found"). No ticket yet.
-            Assert.Throws<InvalidOperationException>(
-                () => db2.Entities.OrderBy(e => e._id).Select(b => new { Blog = b, N = b.Posts.Count }).ToList());
-            return;
-        }
-
         var results = db2.Entities.OrderBy(e => e._id)
             .Select(b => new { Blog = b, N = b.Posts.Count })
             .ToList();

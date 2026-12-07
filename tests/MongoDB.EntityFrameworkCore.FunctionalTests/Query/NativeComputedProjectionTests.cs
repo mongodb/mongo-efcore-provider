@@ -335,14 +335,14 @@ public class NativeComputedProjectionTests(TemporaryDatabaseFixture database)
     }
 
     // Entity leaf + owned-collection .Count sibling: the whole-entity and count-leaf branches in one NewExpression.
-    // DriverLinq is excluded; see the _still_fails_under_explicit_DriverLinq test below.
     [Theory]
     [InlineData(MongoQueryProvider.NativeOnly)]
     [InlineData(MongoQueryProvider.Native)]
-    public void Mixed_whole_entity_and_owned_collection_count_leaf_works_in_both_native_modes(MongoQueryProvider mode)
+    [InlineData(MongoQueryProvider.DriverLinq)]
+    public void Mixed_whole_entity_and_owned_collection_count_leaf_works_in_every_mode(MongoQueryProvider mode)
     {
         var (collection, logs) = SeedCustomersWithPosts(
-            nameof(Mixed_whole_entity_and_owned_collection_count_leaf_works_in_both_native_modes) + mode);
+            nameof(Mixed_whole_entity_and_owned_collection_count_leaf_works_in_every_mode) + mode);
         using var db = CreateContext(collection, logs, mode, CustomerWithPostsModel);
 
         var results = db.Entities.Select(c => new { c, PostCount = c.Posts.Count })
@@ -351,21 +351,6 @@ public class NativeComputedProjectionTests(TemporaryDatabaseFixture database)
         Assert.Equal(["Alice", "Bob", "Carol"], results.Select(r => r.c.Name).ToArray());
         Assert.Equal([7, 20, -7], results.Select(r => r.c.Age).ToArray());
         Assert.Equal([2, 0, 1], results.Select(r => r.PostCount).ToArray());
-    }
-
-    // Known gap (EF-443): `new { c, PostCount = c.Posts.Count }` has never worked under explicit DriverLinq. The
-    // mixed removing visitor now fails at compile time (InvalidOperationException, looking up a "PostCount" model
-    // property) rather than with a per-row NRE. Asserts only that it fails, so a fix makes this test fail: then
-    // delete it and add DriverLinq to the theory above.
-    [Fact]
-    public void Mixed_whole_entity_and_owned_collection_count_leaf_still_fails_under_explicit_DriverLinq()
-    {
-        var (collection, logs) = SeedCustomersWithPosts(
-            nameof(Mixed_whole_entity_and_owned_collection_count_leaf_still_fails_under_explicit_DriverLinq));
-        using var db = CreateContext(collection, logs, MongoQueryProvider.DriverLinq, CustomerWithPostsModel);
-
-        Assert.ThrowsAny<Exception>(
-            () => db.Entities.Select(c => new { c, PostCount = c.Posts.Count }).OrderBy(r => r.c.Name).ToList());
     }
 
     // Degenerate `new { c }` (Route == Projection) side by side with bare `Select(c => c)` (Route == WholeEntity), so

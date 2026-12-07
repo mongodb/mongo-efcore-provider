@@ -419,8 +419,6 @@ Differences from `main` that are not driver gaps, each noted in its test:
 - `Perform_identity_resolution_reuses_same_instances_across_joins`: `main` silently dropped the join's inner filter; the join is
   now refused (BREAKING-CHANGES.md, "A filtered join inner side is now honored").
 - `Max_on_empty_sequence_throws`: a `FormatException` where `main` threw `InvalidOperationException`; accepted as a break.
-- `OwnedEntity_entity_and_collection_count_in_same_projection` (FunctionalTests): throws under `DriverLinq` where `main` returned the
-  right answer. Unticketed and open.
 
 ## Audit findings — tagging hygiene
 

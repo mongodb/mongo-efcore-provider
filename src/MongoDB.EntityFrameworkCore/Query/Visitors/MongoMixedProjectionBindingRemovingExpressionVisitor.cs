@@ -574,7 +574,8 @@ internal sealed class MongoMixedProjectionBindingRemovingExpressionVisitor
     /// <summary>
     /// Binds an unfiltered embedded (owned) collection <c>Count</c>/<c>LongCount</c> projection leaf (e.g.
     /// <c>select new { b, N = b.Posts.Count }</c>). <see cref="MongoProjectionBindingExpressionVisitor"/> maps
-    /// such a leaf as <c>source == null ? default : Count(AsQueryable(EF.Property(shaper, nav)))</c>; here the
+    /// such a leaf as <c>source == null ? default : Count(AsQueryable(EF.Property(shaper, nav)))</c>, or as the bare
+    /// <c>Count(AsQueryable(EF.Property(shaper, nav)))</c> when the navigation's array is never null; here the
     /// stored array is read from the materialized document and its length taken, treating a missing or null
     /// array as empty. Returns <see langword="false"/> for any other shape (including a filtered count).
     /// </summary>
@@ -582,13 +583,14 @@ internal sealed class MongoMixedProjectionBindingRemovingExpressionVisitor
     {
         result = null!;
 
-        if (mappedExpression is not ConditionalExpression
+        var countCall = mappedExpression is ConditionalExpression { IfFalse: MethodCallExpression guarded }
+            ? guarded
+            : mappedExpression as MethodCallExpression;
+
+        if (countCall is not
             {
-                IfFalse: MethodCallExpression
-                {
-                    Method.Name: nameof(Queryable.Count) or nameof(Queryable.LongCount),
-                    Arguments: [MethodCallExpression { Method.Name: nameof(Queryable.AsQueryable), Arguments: [var source] }]
-                }
+                Method.Name: nameof(Queryable.Count) or nameof(Queryable.LongCount),
+                Arguments: [MethodCallExpression { Method.Name: nameof(Queryable.AsQueryable), Arguments: [var source] }]
             }
             || source is not MethodCallExpression efPropertyCall
             || !efPropertyCall.Method.IsEFPropertyMethod()
