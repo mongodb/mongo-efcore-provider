@@ -33,7 +33,8 @@ public class NonUtcDateTimeTests(TemporaryDatabaseFixture database) : BaseSerial
     [InlineData(DateTimeKind.Local)]
     public void Insert_throws_for_non_utc(DateTimeKind kind)
     {
-        var collection = Database.CreateCollection<Order>();
+        // One collection per row: on MongoDB 5.0 and 6.0, creating a collection that already exists fails.
+        var collection = Database.CreateCollection<Order>(values: kind);
         using var db = SingleEntityDbContext.Create(collection);
         db.Entities.Add(new Order {OrderDate = DateTime.SpecifyKind(Utc, kind)});
 
@@ -147,7 +148,7 @@ public class NonUtcDateTimeTests(TemporaryDatabaseFixture database) : BaseSerial
     [InlineData(DateTimeKind.Utc)]
     public void Default_MinValue_and_MaxValue_are_accepted(DateTimeKind kind)
     {
-        var collection = Database.CreateCollection<Order>();
+        var collection = Database.CreateCollection<Order>(values: kind);
         using var db = SingleEntityDbContext.Create(collection);
         db.Entities.Add(new Order {OrderDate = default});
         db.Entities.Add(new Order {OrderDate = DateTime.SpecifyKind(DateTime.MinValue, kind)});

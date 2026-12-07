@@ -50,9 +50,11 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
             b.OwnsMany(o => o.Lines);
         });
 
-    private IMongoCollection<Order> SeedOrder([CallerMemberName] string? name = null)
+    // variant makes the collection name unique per theory row: on MongoDB 5.0 and 6.0, creating a collection that already
+    // exists fails.
+    private IMongoCollection<Order> SeedOrder(object? variant = null, [CallerMemberName] string? name = null)
     {
-        var collection = Database.CreateCollection<Order>(name);
+        var collection = Database.CreateCollection<Order>(name, variant);
         using var seed = SingleEntityDbContext.Create(collection, ConfigureOrder);
         seed.Entities.Add(new Order {OrderDate = Utc, ShippedDate = Utc});
         seed.SaveChanges();
@@ -86,7 +88,7 @@ public class NonUtcDateTimeQueryTests(TemporaryDatabaseFixture database) : BaseS
     [InlineData(DateTimeKind.Local)]
     public void Where_parameter_non_utc_throws(DateTimeKind kind)
     {
-        var collection = SeedOrder();
+        var collection = SeedOrder(kind);
         using var db = SingleEntityDbContext.Create(collection, ConfigureOrder);
         var when = DateTime.SpecifyKind(Utc, kind);
 
