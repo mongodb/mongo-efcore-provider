@@ -56,6 +56,62 @@ internal static class MongoBulkOperationExecutor
             _ => throw new ArgumentOutOfRangeException(nameof(plan), $"Unsupported bulk plan: {plan.Strategy}/{plan.Kind}.")
         };
 
+    // One database round trip. Constructing it starts its clock. Executing() raises the Executing event, and exactly one of ExecutedRead,
+    // ExecutedDelete, ExecutedUpdate or Failed must then close it, so a subscriber sees every Executing followed by one Executed or one
+    // failure event and can time and attribute the failure to the round trip that was open.
+    private sealed class RoundTrip(
+        QueryContext queryContext, MongoBulkPlan plan, CollectionNamespace collectionNamespace, string phase, long? targetCount)
+    {
+        private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
+        private readonly string _strategy = plan.Strategy.ToString();
+
+        public IDiagnosticsLogger<DbLoggerCategory.Update> Logger { get; } = GetUpdateLogger(queryContext);
+
+        public void Executing(Func<string>? renderCommand)
+        {
+            if (plan.Kind == MongoBulkOperationKind.Delete)
+            {
+                Logger.ExecutingBulkDelete(_stopwatch.Elapsed, collectionNamespace, _strategy, phase, targetCount, renderCommand);
+            }
+            else
+            {
+                Logger.ExecutingBulkUpdate(_stopwatch.Elapsed, collectionNamespace, _strategy, phase, targetCount, renderCommand);
+            }
+        }
+
+        // The ReadTargets round trip changes nothing: it reports how many ids it found.
+        public void ExecutedRead(long idsFound)
+        {
+            if (plan.Kind == MongoBulkOperationKind.Delete)
+            {
+                Logger.ExecutedBulkDelete(_stopwatch.Elapsed, collectionNamespace, deleteCount: 0, _strategy, phase, idsFound);
+            }
+            else
+            {
+                Logger.ExecutedBulkUpdate(
+                    _stopwatch.Elapsed, collectionNamespace, matchedCount: 0, modifyCount: 0, _strategy, phase, idsFound);
+            }
+        }
+
+        public void ExecutedDelete(long deleted)
+            => Logger.ExecutedBulkDelete(_stopwatch.Elapsed, collectionNamespace, deleted, _strategy, phase, targetCount);
+
+        public void ExecutedUpdate(long matched, long modified)
+            => Logger.ExecutedBulkUpdate(_stopwatch.Elapsed, collectionNamespace, matched, modified, _strategy, phase, targetCount);
+
+        public void Failed(Exception exception)
+        {
+            if (plan.Kind == MongoBulkOperationKind.Delete)
+            {
+                Logger.BulkDeleteFailed(_stopwatch.Elapsed, collectionNamespace, _strategy, phase, targetCount, exception);
+            }
+            else
+            {
+                Logger.BulkUpdateFailed(_stopwatch.Elapsed, collectionNamespace, _strategy, phase, targetCount, exception);
+            }
+        }
+    }
+
     public static Task<int> ExecuteAsync(QueryContext queryContext, MongoBulkPlan plan)
         => (plan.Strategy, plan.Kind) switch
         {
@@ -78,15 +134,21 @@ internal static class MongoBulkOperationExecutor
         var (collection, session) = GetBulkCollectionAndSession(queryContext, plan.CollectionName);
         var filter = plan.BuildFilter!(queryContext);
 
-        var updateLogger = GetUpdateLogger(queryContext);
-        var stopwatch = Stopwatch.StartNew();
-        updateLogger.ExecutingBulkDelete(
-            stopwatch.Elapsed, collection.CollectionNamespace, plan.Strategy.ToString(), targetCount: null,
-            () => RenderBulkCommand(updateLogger, filter, update: null));
+        var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.Command, targetCount: null);
+        roundTrip.Executing(() => RenderBulkCommand(roundTrip.Logger, filter, update: null));
 
-        var result = session == null ? collection.DeleteMany(filter) : collection.DeleteMany(session, filter);
+        DeleteResult result;
+        try
+        {
+            result = session == null ? collection.DeleteMany(filter) : collection.DeleteMany(session, filter);
+        }
+        catch (Exception exception)
+        {
+            roundTrip.Failed(exception);
+            throw;
+        }
 
-        updateLogger.ExecutedBulkDelete(stopwatch.Elapsed, collection.CollectionNamespace, result.DeletedCount, plan.Strategy.ToString());
+        roundTrip.ExecutedDelete(result.DeletedCount);
         return checked((int)result.DeletedCount);
     }
 
@@ -95,18 +157,24 @@ internal static class MongoBulkOperationExecutor
         var (collection, session) = GetBulkCollectionAndSession(queryContext, plan.CollectionName);
         var filter = plan.BuildFilter!(queryContext);
 
-        var updateLogger = GetUpdateLogger(queryContext);
-        var stopwatch = Stopwatch.StartNew();
-        updateLogger.ExecutingBulkDelete(
-            stopwatch.Elapsed, collection.CollectionNamespace, plan.Strategy.ToString(), targetCount: null,
-            () => RenderBulkCommand(updateLogger, filter, update: null));
+        var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.Command, targetCount: null);
+        roundTrip.Executing(() => RenderBulkCommand(roundTrip.Logger, filter, update: null));
 
         var cancellationToken = queryContext.CancellationToken;
-        var result = session == null
-            ? await collection.DeleteManyAsync(filter, cancellationToken).ConfigureAwait(false)
-            : await collection.DeleteManyAsync(session, filter, options: null, cancellationToken).ConfigureAwait(false);
+        DeleteResult result;
+        try
+        {
+            result = session == null
+                ? await collection.DeleteManyAsync(filter, cancellationToken).ConfigureAwait(false)
+                : await collection.DeleteManyAsync(session, filter, options: null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            roundTrip.Failed(exception);
+            throw;
+        }
 
-        updateLogger.ExecutedBulkDelete(stopwatch.Elapsed, collection.CollectionNamespace, result.DeletedCount, plan.Strategy.ToString());
+        roundTrip.ExecutedDelete(result.DeletedCount);
         return checked((int)result.DeletedCount);
     }
 
@@ -116,17 +184,23 @@ internal static class MongoBulkOperationExecutor
         var filter = plan.BuildFilter!(queryContext);
         var update = plan.BuildUpdate!(queryContext);
 
-        var updateLogger = GetUpdateLogger(queryContext);
-        var stopwatch = Stopwatch.StartNew();
-        updateLogger.ExecutingBulkUpdate(
-            stopwatch.Elapsed, collection.CollectionNamespace, plan.Strategy.ToString(), targetCount: null,
-            () => RenderBulkCommand(updateLogger, filter, update));
+        var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.Command, targetCount: null);
+        roundTrip.Executing(() => RenderBulkCommand(roundTrip.Logger, filter, update));
 
-        var result = session == null
-            ? collection.UpdateMany(filter, update)
-            : collection.UpdateMany(session, filter, update);
+        UpdateResult result;
+        try
+        {
+            result = session == null
+                ? collection.UpdateMany(filter, update)
+                : collection.UpdateMany(session, filter, update);
+        }
+        catch (Exception exception)
+        {
+            roundTrip.Failed(exception);
+            throw;
+        }
 
-        updateLogger.ExecutedBulkUpdate(stopwatch.Elapsed, collection.CollectionNamespace, result.MatchedCount, result.ModifiedCount, plan.Strategy.ToString());
+        roundTrip.ExecutedUpdate(result.MatchedCount, result.ModifiedCount);
         return checked((int)result.MatchedCount);
     }
 
@@ -136,43 +210,46 @@ internal static class MongoBulkOperationExecutor
         var filter = plan.BuildFilter!(queryContext);
         var update = plan.BuildUpdate!(queryContext);
 
-        var updateLogger = GetUpdateLogger(queryContext);
-        var stopwatch = Stopwatch.StartNew();
-        updateLogger.ExecutingBulkUpdate(
-            stopwatch.Elapsed, collection.CollectionNamespace, plan.Strategy.ToString(), targetCount: null,
-            () => RenderBulkCommand(updateLogger, filter, update));
+        var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.Command, targetCount: null);
+        roundTrip.Executing(() => RenderBulkCommand(roundTrip.Logger, filter, update));
 
         var cancellationToken = queryContext.CancellationToken;
-        var result = session == null
-            ? await collection.UpdateManyAsync(filter, update, options: null, cancellationToken).ConfigureAwait(false)
-            : await collection.UpdateManyAsync(session, filter, update, options: null, cancellationToken).ConfigureAwait(false);
+        UpdateResult result;
+        try
+        {
+            result = session == null
+                ? await collection.UpdateManyAsync(filter, update, options: null, cancellationToken).ConfigureAwait(false)
+                : await collection.UpdateManyAsync(session, filter, update, options: null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            roundTrip.Failed(exception);
+            throw;
+        }
 
-        updateLogger.ExecutedBulkUpdate(stopwatch.Elapsed, collection.CollectionNamespace, result.MatchedCount, result.ModifiedCount, plan.Strategy.ToString());
+        roundTrip.ExecutedUpdate(result.MatchedCount, result.ModifiedCount);
         return checked((int)result.MatchedCount);
     }
 
     // ---- Two-phase path: collect target _ids inside a transaction, then act by { _id: { $in: ids } }. ----
 
+    // Phase 1 is normally the expensive half, but each phase is its own round trip with its own Executing/Executed
+    // (or failure) events: ReadTargets, then, only if it found ids, WriteTargets once per batch. Committing is not a
+    // bulk round trip; a failed commit is reported by the transaction's own TransactionError.
     private static int ExecuteTwoPhaseDelete(QueryContext queryContext, MongoBulkPlan plan)
         => RunInBulkTransaction(queryContext, () =>
         {
-            // The stopwatch spans phase 1 (the read that harvests target ids) as well as phase 2, because
-            // phase 1 is normally the expensive half.
-            var stopwatch = Stopwatch.StartNew();
             var targetIdQuery = plan.BuildTargetIdQuery!(queryContext);
-            var ids = MaterializeIds(queryContext, targetIdQuery, plan.WrapTargetIdTranslationFailure!);
-            return ids.Count == 0 ? 0 : DeleteByIds(queryContext, plan, ids, stopwatch, targetIdQuery);
+            var ids = ReadTargets(queryContext, plan, targetIdQuery);
+            return ids.Count == 0 ? 0 : DeleteByIds(queryContext, plan, ids, targetIdQuery);
         });
 
     private static Task<int> ExecuteTwoPhaseDeleteAsync(QueryContext queryContext, MongoBulkPlan plan)
         => RunInBulkTransactionAsync(queryContext, async () =>
         {
-            var stopwatch = Stopwatch.StartNew();
             var targetIdQuery = plan.BuildTargetIdQuery!(queryContext);
-            var ids = await MaterializeIdsAsync(
-                queryContext, targetIdQuery, plan.WrapTargetIdTranslationFailure!, queryContext.CancellationToken)
-                .ConfigureAwait(false);
-            return ids.Count == 0 ? 0 : await DeleteByIdsAsync(queryContext, plan, ids, stopwatch, targetIdQuery).ConfigureAwait(false);
+            var ids = await ReadTargetsAsync(queryContext, plan, targetIdQuery).ConfigureAwait(false);
+            return ids.Count == 0 ? 0 : await DeleteByIdsAsync(queryContext, plan, ids, targetIdQuery).ConfigureAwait(false);
         });
 
     private static int ExecuteTwoPhaseUpdate(QueryContext queryContext, MongoBulkPlan plan)
@@ -194,12 +271,9 @@ internal static class MongoBulkOperationExecutor
 
         return RunInBulkTransaction(queryContext, () =>
         {
-            // The stopwatch spans phase 1 (the read that harvests target ids) as well as phase 2, because
-            // phase 1 is normally the expensive half.
-            var stopwatch = Stopwatch.StartNew();
             var targetIdQuery = plan.BuildTargetIdQuery!(queryContext);
-            var ids = MaterializeIds(queryContext, targetIdQuery, plan.WrapTargetIdTranslationFailure!);
-            return ids.Count == 0 ? 0 : UpdateByIds(queryContext, plan, ids, update, stopwatch, targetIdQuery);
+            var ids = ReadTargets(queryContext, plan, targetIdQuery);
+            return ids.Count == 0 ? 0 : UpdateByIds(queryContext, plan, ids, update, targetIdQuery);
         });
     }
 
@@ -215,14 +289,11 @@ internal static class MongoBulkOperationExecutor
 
         return await RunInBulkTransactionAsync(queryContext, async () =>
         {
-            var stopwatch = Stopwatch.StartNew();
             var targetIdQuery = plan.BuildTargetIdQuery!(queryContext);
-            var ids = await MaterializeIdsAsync(
-                queryContext, targetIdQuery, plan.WrapTargetIdTranslationFailure!, queryContext.CancellationToken)
-                .ConfigureAwait(false);
+            var ids = await ReadTargetsAsync(queryContext, plan, targetIdQuery).ConfigureAwait(false);
             return ids.Count == 0
                 ? 0
-                : await UpdateByIdsAsync(queryContext, plan, ids, update, stopwatch, targetIdQuery).ConfigureAwait(false);
+                : await UpdateByIdsAsync(queryContext, plan, ids, update, targetIdQuery).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -296,44 +367,86 @@ internal static class MongoBulkOperationExecutor
         }
     }
 
-    // Diagnostics shape across batches, chosen deliberately and identical in all four methods below: the
-    // Executing event fires once per batch, carrying that batch's own id count as Targets, while the Executed
-    // event fires once with the totals accumulated across every batch. So N Executing events pair with 1
-    // Executed, and no single event reports the intended total up front.
-    //
-    // That asymmetry is the honest shape here. Each Executing event describes one command that is about to be
-    // sent, and its Command value renders that command's actual filter -- there is no single filter to render
-    // before the loop, so an Executing fired once with the run total would have to either omit the command or
-    // report one batch's filter as if it were the whole operation. Executed, by contrast, reports the outcome of
-    // the operation as a whole, which is exactly the total. Anything watching via DiagnosticSource (or an
-    // ILogger) will see the extra Executing events only when a bulk operation exceeds MaxIdsPerBulkCommand ids;
-    // below that the event stream is byte-for-byte what it was before batching existed.
-    //
-    // Each batch's Command repeats phase 1's pipeline (targetIdQuery is passed to every RenderBulkCommand call),
-    // which is the accurate report: phase 1 ran once, and the ids it harvested feed every batch. That does mean
-    // the pipeline is re-rendered once per batch when a listener is attached, but only trivially so --
-    // RenderPhaseOnePipeline just wraps the stages the driver already captured in LoggedStages, so the repeat
-    // costs one BsonArray allocation per batch and no re-translation.
+    // Phase 1: the round trip that reads the _id of every target. It has no command to report up front (the pipeline is only known once
+    // the query has run, and is part of the phase-2 command), so its Executing event carries none. By now the query has been built, so a
+    // failure here is the driver's lazy translation or the read itself.
+    private static List<BsonValue> ReadTargets(QueryContext queryContext, MongoBulkPlan plan, IQueryable<BsonDocument> targetIdQuery)
+    {
+        var (collection, _) = GetBulkCollectionAndSession(queryContext, plan.CollectionName);
+        var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.ReadTargets, targetCount: null);
+        roundTrip.Executing(renderCommand: null);
+
+        List<BsonValue> ids;
+        try
+        {
+            ids = MaterializeIds(queryContext, targetIdQuery, plan.WrapTargetIdTranslationFailure!);
+        }
+        catch (Exception exception)
+        {
+            roundTrip.Failed(exception);
+            throw;
+        }
+
+        roundTrip.ExecutedRead(ids.Count);
+        return ids;
+    }
+
+    private static async Task<List<BsonValue>> ReadTargetsAsync(
+        QueryContext queryContext, MongoBulkPlan plan, IQueryable<BsonDocument> targetIdQuery)
+    {
+        var (collection, _) = GetBulkCollectionAndSession(queryContext, plan.CollectionName);
+        var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.ReadTargets, targetCount: null);
+        roundTrip.Executing(renderCommand: null);
+
+        List<BsonValue> ids;
+        try
+        {
+            ids = await MaterializeIdsAsync(
+                queryContext, targetIdQuery, plan.WrapTargetIdTranslationFailure!, queryContext.CancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            roundTrip.Failed(exception);
+            throw;
+        }
+
+        roundTrip.ExecutedRead(ids.Count);
+        return ids;
+    }
+
+    // Phase 2: one round trip (one Executing/Executed pair) per batch of ids. Each batch's Command repeats phase 1's
+    // pipeline (targetIdQuery is passed to every RenderBulkCommand call), which is the accurate report: phase 1 ran
+    // once, and the ids it harvested feed every batch. That does mean the pipeline is re-rendered once per batch when
+    // a listener is attached, but only trivially so -- RenderPhaseOnePipeline just wraps the stages the driver already
+    // captured in LoggedStages, so the repeat costs one BsonArray allocation per batch and no re-translation.
     private static int DeleteByIds(
-        QueryContext queryContext, MongoBulkPlan plan, List<BsonValue> ids, Stopwatch stopwatch,
+        QueryContext queryContext, MongoBulkPlan plan, List<BsonValue> ids,
         IQueryable<BsonDocument> targetIdQuery)
     {
         var (collection, session) = GetBulkCollectionAndSession(queryContext, plan.CollectionName);
-        var updateLogger = GetUpdateLogger(queryContext);
 
         long deleted = 0;
         foreach (var batch in BatchIds(ids, MaxIdsPerBulkCommand))
         {
             var filter = Builders<BsonDocument>.Filter.In("_id", batch);
-            updateLogger.ExecutingBulkDelete(
-                stopwatch.Elapsed, collection.CollectionNamespace, plan.Strategy.ToString(), batch.Count,
-                () => RenderBulkCommand(updateLogger, filter, update: null, targetIdQuery));
+            var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.WriteTargets, batch.Count);
+            roundTrip.Executing(() => RenderBulkCommand(roundTrip.Logger, filter, update: null, targetIdQuery));
 
-            var result = session == null ? collection.DeleteMany(filter) : collection.DeleteMany(session, filter);
+            DeleteResult result;
+            try
+            {
+                result = session == null ? collection.DeleteMany(filter) : collection.DeleteMany(session, filter);
+            }
+            catch (Exception exception)
+            {
+                roundTrip.Failed(exception);
+                throw;
+            }
+
+            roundTrip.ExecutedDelete(result.DeletedCount);
             deleted += result.DeletedCount;
         }
-
-        updateLogger.ExecutedBulkDelete(stopwatch.Elapsed, collection.CollectionNamespace, deleted, plan.Strategy.ToString());
 
         // Checked: ExecuteDelete's contract returns int, so a total past int.MaxValue must throw rather than
         // silently wrap into a negative or nonsensical count.
@@ -341,55 +454,68 @@ internal static class MongoBulkOperationExecutor
     }
 
     private static async Task<int> DeleteByIdsAsync(
-        QueryContext queryContext, MongoBulkPlan plan, List<BsonValue> ids, Stopwatch stopwatch,
+        QueryContext queryContext, MongoBulkPlan plan, List<BsonValue> ids,
         IQueryable<BsonDocument> targetIdQuery)
     {
         var (collection, session) = GetBulkCollectionAndSession(queryContext, plan.CollectionName);
-        var updateLogger = GetUpdateLogger(queryContext);
         var cancellationToken = queryContext.CancellationToken;
 
         long deleted = 0;
         foreach (var batch in BatchIds(ids, MaxIdsPerBulkCommand))
         {
             var filter = Builders<BsonDocument>.Filter.In("_id", batch);
-            updateLogger.ExecutingBulkDelete(
-                stopwatch.Elapsed, collection.CollectionNamespace, plan.Strategy.ToString(), batch.Count,
-                () => RenderBulkCommand(updateLogger, filter, update: null, targetIdQuery));
+            var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.WriteTargets, batch.Count);
+            roundTrip.Executing(() => RenderBulkCommand(roundTrip.Logger, filter, update: null, targetIdQuery));
 
-            var result = session == null
-                ? await collection.DeleteManyAsync(filter, cancellationToken).ConfigureAwait(false)
-                : await collection.DeleteManyAsync(session, filter, options: null, cancellationToken).ConfigureAwait(false);
+            DeleteResult result;
+            try
+            {
+                result = session == null
+                    ? await collection.DeleteManyAsync(filter, cancellationToken).ConfigureAwait(false)
+                    : await collection.DeleteManyAsync(session, filter, options: null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                roundTrip.Failed(exception);
+                throw;
+            }
+
+            roundTrip.ExecutedDelete(result.DeletedCount);
             deleted += result.DeletedCount;
         }
 
-        updateLogger.ExecutedBulkDelete(stopwatch.Elapsed, collection.CollectionNamespace, deleted, plan.Strategy.ToString());
         return checked((int)deleted);
     }
 
     private static int UpdateByIds(
         QueryContext queryContext, MongoBulkPlan plan, List<BsonValue> ids, UpdateDefinition<BsonDocument> update,
-        Stopwatch stopwatch, IQueryable<BsonDocument> targetIdQuery)
+        IQueryable<BsonDocument> targetIdQuery)
     {
         var (collection, session) = GetBulkCollectionAndSession(queryContext, plan.CollectionName);
-        var updateLogger = GetUpdateLogger(queryContext);
 
         long matched = 0;
-        long modified = 0;
         foreach (var batch in BatchIds(ids, MaxIdsPerBulkCommand))
         {
             var filter = Builders<BsonDocument>.Filter.In("_id", batch);
-            updateLogger.ExecutingBulkUpdate(
-                stopwatch.Elapsed, collection.CollectionNamespace, plan.Strategy.ToString(), batch.Count,
-                () => RenderBulkCommand(updateLogger, filter, update, targetIdQuery));
+            var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.WriteTargets, batch.Count);
+            roundTrip.Executing(() => RenderBulkCommand(roundTrip.Logger, filter, update, targetIdQuery));
 
-            var result = session == null
-                ? collection.UpdateMany(filter, update)
-                : collection.UpdateMany(session, filter, update);
+            UpdateResult result;
+            try
+            {
+                result = session == null
+                    ? collection.UpdateMany(filter, update)
+                    : collection.UpdateMany(session, filter, update);
+            }
+            catch (Exception exception)
+            {
+                roundTrip.Failed(exception);
+                throw;
+            }
+
+            roundTrip.ExecutedUpdate(result.MatchedCount, result.ModifiedCount);
             matched += result.MatchedCount;
-            modified += result.ModifiedCount;
         }
-
-        updateLogger.ExecutedBulkUpdate(stopwatch.Elapsed, collection.CollectionNamespace, matched, modified, plan.Strategy.ToString());
 
         // See DeleteByIds for why this is checked.
         return checked((int)matched);
@@ -397,29 +523,35 @@ internal static class MongoBulkOperationExecutor
 
     private static async Task<int> UpdateByIdsAsync(
         QueryContext queryContext, MongoBulkPlan plan, List<BsonValue> ids, UpdateDefinition<BsonDocument> update,
-        Stopwatch stopwatch, IQueryable<BsonDocument> targetIdQuery)
+        IQueryable<BsonDocument> targetIdQuery)
     {
         var (collection, session) = GetBulkCollectionAndSession(queryContext, plan.CollectionName);
-        var updateLogger = GetUpdateLogger(queryContext);
         var cancellationToken = queryContext.CancellationToken;
 
         long matched = 0;
-        long modified = 0;
         foreach (var batch in BatchIds(ids, MaxIdsPerBulkCommand))
         {
             var filter = Builders<BsonDocument>.Filter.In("_id", batch);
-            updateLogger.ExecutingBulkUpdate(
-                stopwatch.Elapsed, collection.CollectionNamespace, plan.Strategy.ToString(), batch.Count,
-                () => RenderBulkCommand(updateLogger, filter, update, targetIdQuery));
+            var roundTrip = new RoundTrip(queryContext, plan, collection.CollectionNamespace, MongoBulkPhase.WriteTargets, batch.Count);
+            roundTrip.Executing(() => RenderBulkCommand(roundTrip.Logger, filter, update, targetIdQuery));
 
-            var result = session == null
-                ? await collection.UpdateManyAsync(filter, update, options: null, cancellationToken).ConfigureAwait(false)
-                : await collection.UpdateManyAsync(session, filter, update, options: null, cancellationToken).ConfigureAwait(false);
+            UpdateResult result;
+            try
+            {
+                result = session == null
+                    ? await collection.UpdateManyAsync(filter, update, options: null, cancellationToken).ConfigureAwait(false)
+                    : await collection.UpdateManyAsync(session, filter, update, options: null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                roundTrip.Failed(exception);
+                throw;
+            }
+
+            roundTrip.ExecutedUpdate(result.MatchedCount, result.ModifiedCount);
             matched += result.MatchedCount;
-            modified += result.ModifiedCount;
         }
 
-        updateLogger.ExecutedBulkUpdate(stopwatch.Elapsed, collection.CollectionNamespace, matched, modified, plan.Strategy.ToString());
         return checked((int)matched);
     }
 

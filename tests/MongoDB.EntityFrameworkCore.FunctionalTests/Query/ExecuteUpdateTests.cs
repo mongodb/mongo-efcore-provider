@@ -1033,18 +1033,28 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
 
         Assert.Equal(2, updated);
 
-        var executingMessage = spyLogger.GetLogMessageByEventId(MongoEventId.ExecutingBulkUpdate);
+        // Each phase is its own round trip with its own pair of events: the read of the target ids, then the write by _id.
+        var readingMessage = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutingBulkUpdate, "ReadTargets");
+        Assert.Contains("Targets=-", readingMessage);
+        var readMessage = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutedBulkUpdate, "ReadTargets");
+        Assert.Contains("Targets=2,", readMessage);
+        Assert.Contains("Matched=0, Modified=0", readMessage);
+
+        var executingMessage = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutingBulkUpdate, "WriteTargets");
         Assert.Contains("Executing Bulk Update", executingMessage);
         Assert.Contains($"Collection='{collection.CollectionNamespace}'", executingMessage);
         Assert.Contains("Strategy=TwoPhase", executingMessage);
-        Assert.Contains("Targets=2", executingMessage);
+        Assert.Contains("Targets=2,", executingMessage);
+        var executedMessage = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutedBulkUpdate, "WriteTargets");
+        Assert.Contains("Matched=2", executedMessage);
 
         // Pin the DiagnosticSource payload too, not just the ILogger message: Strategy must be carried on the
         // event data itself (not re-derived from TargetCount), and the payload's own message generator must
         // render the same "Strategy=TwoPhase" text as the ILogger path above.
         var executingEventData = diagnosticSpy.Payloads.OfType<MongoBulkUpdateEventData>()
-            .Single(e => e.TargetCount == 2 && e.ModifyCount == 0 && e.MatchedCount == 0);
+            .Single(e => e.TargetCount == 2 && e.ModifyCount == 0 && e.MatchedCount == 0 && e.Command != null);
         Assert.Equal("TwoPhase", executingEventData.Strategy);
+        Assert.Equal("WriteTargets", executingEventData.Phase);
         Assert.Contains("Strategy=TwoPhase", executingEventData.ToString());
     }
 
@@ -1165,14 +1175,34 @@ public class ExecuteUpdateTests(TemporaryDatabaseFixture database)
         Assert.Equal(1, commitCount);
 
         var executingMessages = spyLogger.GetLogMessagesByEventId(MongoEventId.ExecutingBulkUpdate);
-        Assert.Equal(expectedBatches, executingMessages.Count);
+        Assert.Equal(expectedBatches + 1, executingMessages.Count);
         Assert.All(executingMessages, message => Assert.Contains("Strategy=TwoPhase", message));
 
-        // Both accumulated counters must report their own run total, independently: all 7 documents matched the
-        // $in filter, but only the 5 that were not already "archived" were genuinely modified.
-        var executed = Assert.Single(spyLogger.GetLogMessagesByEventId(MongoEventId.ExecutedBulkUpdate));
-        Assert.Contains($"Matched={seedCount}", executed);
-        Assert.Contains($"Modified={expectedModified}", executed);
+        // Every round trip (the ReadTargets read, then each phase-2 batch) raises its own Executing event followed by
+        // its own Executed event; see MongoBulkOperationExecutor's comment above ReadTargets/UpdateByIds.
+        var executedMessages = spyLogger.GetLogMessagesByEventId(MongoEventId.ExecutedBulkUpdate);
+        Assert.Equal(expectedBatches + 1, executedMessages.Count);
+
+        // The ReadTargets Executed event reports how many ids the read found.
+        Assert.Contains(
+            $"Targets={seedCount},", Assert.Single(executedMessages, message => message.Contains("Phase=ReadTargets,")));
+
+        // The WriteTargets Executed events each report their own batch's counts, and both accumulated counters must
+        // sum to their own run total, independently: all 7 documents matched the $in filter, but only the 5 that were
+        // not already "archived" were genuinely modified.
+        var writeExecutedMessages = executedMessages.Where(message => message.Contains("Phase=WriteTargets,")).ToList();
+        Assert.Equal(
+            seedCount, writeExecutedMessages.Sum(message => CountAfterLabel(message, "Matched=")));
+        Assert.Equal(
+            expectedModified,
+            writeExecutedMessages.Sum(message => CountAfterLabel(message, "Modified=")));
+
+        static long CountAfterLabel(string message, string label)
+        {
+            var start = message.IndexOf(label) + label.Length;
+            var end = message.IndexOf(',', start);
+            return long.Parse(end < 0 ? message[start..] : message[start..end], System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 }
 

@@ -233,6 +233,8 @@ For a value that differs per document, load the entities and set the property in
 - `MongoBulkDeleteEventData`/`MongoBulkUpdateEventData` carried no strategy, command or matched count, one `Executing` event was raised per
   operation, and the log message did not include the strategy or command. On the two-phase path `Elapsed` was measured from the start of
   phase 2, and the `Executed` bulk update message reported only `Modified=...`.
+- No event was raised for the read that collects the target ids of a two-phase operation, none when an operation failed (only the `Executing`
+  event was raised), and none when a two-phase operation found no targets.
 
 #### New behavior
 
@@ -242,11 +244,24 @@ For a value that differs per document, load the entities and set the property in
 - A setter on the primary key or the discriminator is rejected before anything is written (`InvalidOperationException`).
 - `OfType<TDerived>()` is supported and scoped by the discriminator. A bulk operation on a derived-type `DbSet` is rejected
   (`InvalidOperationException`); query the root type and narrow it with `OfType<TDerived>()` instead.
-- The event data types gained `Strategy`, `Command` (redacted to `?` unless sensitive-data logging is on), `LogSensitiveData` and, for updates,
-  `MatchedCount`. The `Executing` log message now reads `Strategy=..., Targets=..., Command=...`, and the `Executed` bulk update message
-  adds `Matched=...`. A large two-phase operation raises one `Executing` event per batch (each with its own `TargetCount`) and one
-  `Executed` event. On the two-phase path `Elapsed` on both events is measured from before phase 1, so it includes the read that collects
-  the target ids. The old event data constructors are kept.
+- The event data types gained `Strategy`, `Phase`, `Command` (redacted to `?` unless sensitive-data logging is on), `LogSensitiveData` and, for
+  updates, `MatchedCount`. The `Executing` log message now reads `Strategy=..., Phase=..., Targets=..., Command=...` and the `Executed` message
+  `Phase=..., Targets=..., Deleted=...` (`Matched=..., Modified=...` for an update). The old event data constructors are kept.
+- Every database round trip now raises its own `Executing` event followed by exactly one `Executed` event, or a failure event if it throws
+  (`MongoEventId.BulkDeleteFailed` / `BulkUpdateFailed`, payload `MongoBulkOperationErrorEventData` with the exception, strategy, phase,
+  collection, elapsed time and, for a batch, its id count). `Phase` says which round trip an event describes: `Command` for a
+  single-command operation; for a two-phase operation `ReadTargets` (the read that collects the `_id` of every target; its `Executed` event
+  reports the ids found in `TargetCount`) and then `WriteTargets` once per batch of up to 50,000 ids. A two-phase operation that finds no
+  targets raises only the `ReadTargets` pair. `Elapsed`, `DeleteCount`, `MatchedCount`, `ModifyCount` and `TargetCount` describe that one
+  round trip, not the whole operation: sum the `WriteTargets` `Executed` events for the totals. Previously a two-phase operation raised a
+  single `Executing`/`Executed` pair for the whole operation, with `Elapsed` measured from the start of phase 2. A failure to commit the transaction of a two-phase operation is not a bulk round trip; it is reported
+  by `MongoEventId.TransactionError`.
+- Each round trip is reported as it completes, so the `Executed` events of batches that succeeded before a later round trip failed have
+  already been raised when the failure event arrives, and their writes are rolled back with the transaction: do not total the counts of an
+  operation that ended in a failure event. A query shape the driver only rejects when the `ReadTargets` read is first enumerated is reported
+  as a `ReadTargets` failure whose exception is EF's "could not be translated" error. The failure log message carries the exception's
+  message only with sensitive-data logging; the exception itself is always on the event payload (the log record has no exception object
+  attached).
 
 The `MongoQueryContext` and `MongoQueryContextFactory` constructors gained an overload that takes the `Update`-category logger; the old
 constructors remain and resolve the logger themselves.
@@ -261,7 +276,9 @@ other types. The diagnostics changes make the operation observable.
 
 If you depended on ordering or `Distinct` running in a transaction, open an explicit transaction around the call. Replace a bulk operation on a
 derived-type `DbSet` with one on the root type narrowed by `OfType<TDerived>()`. If you subscribe to the events, expect more than one
-`Executing` event for a large two-phase operation and read the totals from `Executed`.
+`Executing`/`Executed` pair for a two-phase operation (one for `ReadTargets`, one per `WriteTargets` batch), filter on `Phase`, and sum the
+counts of the `WriteTargets` `Executed` events for the totals. Subscribe to `BulkDeleteFailed`/`BulkUpdateFailed` to see an operation that
+throws.
 
 ## Breaking changes in 8.4.0 / 9.1.0 / 10.0.0
 

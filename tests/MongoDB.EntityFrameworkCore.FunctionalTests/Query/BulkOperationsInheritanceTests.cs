@@ -28,6 +28,7 @@ using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Events;
@@ -62,7 +63,7 @@ public class BulkOperationsInheritanceTests(TemporaryDatabaseFixture database)
             .HasValue<Cat>("cat")
             .HasValue<Dog>("dog");
 
-    private SingleEntityDbContext<Animal> CreateSeeded(string name)
+    private SingleEntityDbContext<Animal> CreateSeeded(string name, LoggerFactory? loggerFactory = null)
     {
         var collection = database.CreateCollection<Animal>(name);
         using (var seed = SingleEntityDbContext.Create(collection, Configure))
@@ -74,30 +75,47 @@ public class BulkOperationsInheritanceTests(TemporaryDatabaseFixture database)
             seed.SaveChanges();
         }
 
-        return SingleEntityDbContext.Create(collection, Configure);
+        return loggerFactory == null
+            ? SingleEntityDbContext.Create(collection, Configure)
+            : SingleEntityDbContext.Create(collection, loggerFactory, Configure);
     }
 
     [Fact]
     public void ExecuteDelete_with_OfType_deletes_only_that_type()
     {
-        using var db = CreateSeeded(nameof(ExecuteDelete_with_OfType_deletes_only_that_type));
+        var (loggerFactory, spyLogger) = SpyLoggerProvider.Create();
+        using var db = CreateSeeded(nameof(ExecuteDelete_with_OfType_deletes_only_that_type), loggerFactory);
 
         var deleted = db.Entities.OfType<Cat>().ExecuteDelete();
 
         Assert.Equal(2, deleted);
         Assert.Single(db.Entities);
         Assert.IsType<Dog>(db.Entities.Single());
+        Assert.Contains(
+            "Strategy=TwoPhase", spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutingBulkDelete, "WriteTargets"));
+
+        // Only the two Cats are targets: the discriminator-scoped read found 2 ids and the write acted on exactly those.
+        Assert.Contains("Targets=2,", spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutedBulkDelete, "ReadTargets"));
+        var written = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutedBulkDelete, "WriteTargets");
+        Assert.Contains("Targets=2,", written);
+        Assert.Contains("Deleted=2", written);
     }
 
     [Fact]
     public void ExecuteUpdate_with_OfType_updates_only_that_type()
     {
-        using var db = CreateSeeded(nameof(ExecuteUpdate_with_OfType_updates_only_that_type));
+        var (loggerFactory, spyLogger) = SpyLoggerProvider.Create();
+        using var db = CreateSeeded(nameof(ExecuteUpdate_with_OfType_updates_only_that_type), loggerFactory);
 
         var updated = db.Entities.OfType<Cat>().ExecuteUpdate(s => s.SetProperty(a => a.Name, "renamed"));
 
         Assert.Equal(2, updated);
+        Assert.Contains("Targets=2,", spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutedBulkUpdate, "ReadTargets"));
+        var written = spyLogger.GetBulkLogMessageByEventId(MongoEventId.ExecutedBulkUpdate, "WriteTargets");
+        Assert.Contains("Targets=2,", written);
+        Assert.Contains("Matched=2,", written);
         Assert.Equal("Rex", db.Entities.OfType<Dog>().Single().Name);
+        Assert.All(db.Entities.OfType<Cat>().ToList(), c => Assert.Equal("renamed", c.Name));
     }
 
     // A property declared only on the derived type is a valid setter target once the source is narrowed to that type; the write is scoped
