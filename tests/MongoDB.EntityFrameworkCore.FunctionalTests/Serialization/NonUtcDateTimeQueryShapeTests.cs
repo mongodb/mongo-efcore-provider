@@ -18,6 +18,7 @@ using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Driver;
+using MongoDB.EntityFrameworkCore.Diagnostics;
 using static MongoDB.EntityFrameworkCore.FunctionalTests.Serialization.NonUtcDateTimeTestHelpers;
 
 namespace MongoDB.EntityFrameworkCore.FunctionalTests.Serialization;
@@ -228,6 +229,88 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         // A Local value would be converted through the host time zone.
         var local = DateTime.SpecifyKind(wallClock, DateTimeKind.Local);
         AssertRejected(() => db.Entities.Where(e => e.Offset.DateTime == local).ToList(), "Kind=Local");
+    }
+
+    // A value that the driver evaluates (it reads nothing from the documents) and compares with DateTimeOffset.DateTime or
+    // .Date is taken as a wall-clock value too, exactly like the same value captured in a variable. Row "b" has the wall clock
+    // 2020-01-02 03:00 (+02:00); converting 03:00 through a host time zone other than UTC would find no row.
+
+    private (string[] Names, string Mql) NamesAndMql(
+        IMongoCollection<Event> collection, bool allowNonUtc, Func<IQueryable<Event>, IQueryable<Event>> query)
+    {
+        var (loggerFactory, spy) = SpyLoggerProvider.Create();
+        using var db = SingleEntityDbContext.Create(
+            collection, loggerFactory, ConfigureEvent, optionsBuilderAction: allowNonUtc ? AllowNonUtc(collection) : null,
+            sensitiveDataLogging: true);
+        var names = query(db.Entities).AsEnumerable().Select(e => e.Name).Order().ToArray();
+        return (names, spy.GetLogMessageByEventId(MongoEventId.ExecutedMqlQuery));
+    }
+
+    [Fact]
+    public void Value_evaluated_by_the_driver_compared_with_a_DateTimeOffset_wall_clock_is_taken_as_a_wall_clock_value()
+    {
+        var collection = SeedEvents();
+        var wallClock = new DateTime(2020, 1, 2, 3, 0, 0);
+        var wallDate = new DateTime(2020, 1, 2);
+        var earlier = new DateTime(2020, 1, 2, 2, 0, 0);
+
+        // The same query with the value written in it and with the value captured: the same rows and the same MQL.
+        AssertSame(e => e.Offset.DateTime == new DateTime(2020, 1, 2, 3, 0, 0), e => e.Offset.DateTime == wallClock, ["b"]);
+        AssertSame(e => new DateTime(2020, 1, 2, 3, 0, 0) == e.Offset.DateTime, e => wallClock == e.Offset.DateTime, ["b"]);
+        AssertSame(e => e.Offset.Date == new DateTime(2020, 1, 2), e => e.Offset.Date == wallDate, ["b"]);
+        AssertSame(e => e.Offset.DateTime < new DateTime(2020, 1, 2, 2, 0, 0), e => e.Offset.DateTime < earlier, ["a"]);
+        AssertSame(
+            e => e.Offset.DateTime == new DateTimeOffset(2020, 1, 2, 3, 0, 0, TimeSpan.FromHours(5)).DateTime,
+            e => e.Offset.DateTime == wallClock,
+            ["b"]);
+
+        using var db = Context(collection, allowNonUtc: false);
+        Assert.Equal(["a", "b", "c"], Names(db.Entities.Where(e => e.Offset.DateTime < DateTimeOffset.UtcNow.DateTime)));
+        Assert.Equal(["a", "b", "c"], Names(db.Entities.Where(e => e.Offset.Date < DateTimeOffset.UtcNow.Date)));
+
+        void AssertSame(Expression<Func<Event, bool>> evaluated, Expression<Func<Event, bool>> captured, string[] expected)
+        {
+            var (evaluatedNames, evaluatedMql) = NamesAndMql(collection, allowNonUtc: false, q => q.Where(evaluated));
+            var (capturedNames, capturedMql) = NamesAndMql(collection, allowNonUtc: false, q => q.Where(captured));
+            Assert.Equal(expected, capturedNames);
+            Assert.Equal(expected, evaluatedNames);
+            Assert.Equal(capturedMql, evaluatedMql);
+        }
+    }
+
+    [Fact]
+    public void Local_value_evaluated_by_the_driver_compared_with_a_DateTimeOffset_wall_clock_is_rejected()
+    {
+        var collection = SeedEvents();
+        using var db = Context(collection, allowNonUtc: false);
+
+        AssertRejected(() => db.Entities.Where(e => e.Offset.DateTime < DateTime.Now).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => e.Offset.Date == DateTime.Today).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => DateTime.Now > e.Offset.DateTime).ToList(), "Kind=Local");
+        AssertRejected(() => db.Entities.Where(e => e.Offset.DateTime < DateTimeOffset.Now.LocalDateTime).ToList(), "Kind=Local");
+
+        // Compared with a DateTime property, not a wall clock: an Unspecified value is rejected there.
+        AssertRejected(() => db.Entities.Where(e => e.Date < DateTimeOffset.UtcNow.DateTime).ToList(), "Event.Date");
+    }
+
+    [Fact]
+    public void Opt_out_sends_a_value_evaluated_by_the_driver_compared_with_a_DateTimeOffset_wall_clock_through_the_host_zone()
+    {
+        var collection = SeedEvents();
+        // What the driver does with an Unspecified value: convert it as if it were Local.
+        var hostConverted = new DateTime(2020, 1, 2, 3, 0, 0).ToUniversalTime();
+        var hostConvertedDate = new DateTime(2020, 1, 2).ToUniversalTime();
+
+        var (lenient, lenientMql) = NamesAndMql(
+            collection, allowNonUtc: true, q => q.Where(e => e.Offset.DateTime == new DateTime(2020, 1, 2, 3, 0, 0)));
+        var (strict, strictMql) = NamesAndMql(collection, allowNonUtc: false, q => q.Where(e => e.Offset.DateTime == hostConverted));
+        Assert.Equal(strict, lenient);
+        Assert.Equal(strictMql, lenientMql);
+
+        (lenient, lenientMql) = NamesAndMql(collection, allowNonUtc: true, q => q.Where(e => e.Offset.Date == new DateTime(2020, 1, 2)));
+        (strict, strictMql) = NamesAndMql(collection, allowNonUtc: false, q => q.Where(e => e.Offset.Date == hostConvertedDate));
+        Assert.Equal(strict, lenient);
+        Assert.Equal(strictMql, lenientMql);
     }
 
     // A sequence of DateTime values used with Contains is checked by enumerating it. One that is not a collection (an iterator,

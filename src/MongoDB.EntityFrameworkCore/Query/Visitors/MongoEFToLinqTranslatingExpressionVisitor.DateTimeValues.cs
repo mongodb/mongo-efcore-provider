@@ -141,11 +141,11 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
     /// </summary>
     private T WithWallClockValue<T>(Expression valueOperand, Func<T> visit)
     {
-        // Only a constant or a query parameter (which becomes a constant) is relabelled by AsUtcWallClockConstant; anything
-        // else is evaluated by the driver, which converts an Unspecified value through the host time zone.
-        var value = valueOperand.RemoveConvert();
+        // A constant or a query parameter becomes a constant here, and so does a value the driver would evaluate (Visit
+        // evaluates it and sends the constant in its place), so AsUtcWallClockConstant relabels all three alike. Anything else
+        // reads the documents and is not a value.
         if (!ValidatesDateTimes
-            || value is not ConstantExpression && !IsQueryParameter(value)
+            || GetDateTimeValueNode(valueOperand) is not { } value
             || !_wallClockValues.Add(value))
         {
             return visit();
@@ -160,6 +160,14 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             _wallClockValues.Remove(value);
         }
     }
+
+    /// <summary>
+    /// <see langword="true"/> (only when validating) for an operand that the driver evaluates on the client because it reads
+    /// nothing from the documents, such as <c>DateTimeOffset.UtcNow.DateTime</c>: it is a value, even when it is a
+    /// <c>DateTimeOffset</c> wall-clock member, and is sent as a constant (see <see cref="Visit"/>).
+    /// </summary>
+    private bool IsEvaluatedDateTimeValue(Expression operand)
+        => ValidatesDateTimes && !_insideEvaluatedDateTimeValue && IsDriverEvaluatedDateTimeValue(operand.RemoveConvert());
 
     /// <summary>
     /// The node validated for a value operand: a constant, a query parameter, or an expression the driver evaluates on the

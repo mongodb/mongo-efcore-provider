@@ -1461,8 +1461,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
         if (node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual or ExpressionType.LessThan
             or ExpressionType.LessThanOrEqual or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual)
         {
-            var leftIsWallClock = IsDateTimeOffsetWallClockMember(node.Left);
-            var rightIsWallClock = IsDateTimeOffsetWallClockMember(node.Right);
+            var leftIsWallClock = IsDateTimeOffsetWallClockMember(node.Left) && !IsEvaluatedDateTimeValue(node.Left);
+            var rightIsWallClock = IsDateTimeOffsetWallClockMember(node.Right) && !IsEvaluatedDateTimeValue(node.Right);
             if (leftIsWallClock != rightIsWallClock)
             {
                 var (left, right) = WithWallClockValue(
