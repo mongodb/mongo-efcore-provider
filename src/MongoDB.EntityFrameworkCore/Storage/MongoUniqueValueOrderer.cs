@@ -18,6 +18,9 @@ using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
+#if EF8
+using Microsoft.EntityFrameworkCore.Metadata.Internal;
+#endif
 using Microsoft.EntityFrameworkCore.Update;
 
 namespace MongoDB.EntityFrameworkCore.Storage;
@@ -157,27 +160,21 @@ internal static class MongoUniqueValueOrderer
 
     /// <summary>
     /// The values of <paramref name="index"/> of <paramref name="entry"/>, or <see langword="null"/> if there is no value to
-    /// conflict on (a <see langword="null"/> in the key, a member of a complex type, or no original values).
+    /// conflict on (a <see langword="null"/> in the key, a member that is not a property, or no original values).
     /// </summary>
     private static object?[]? TryGetValues(IUpdateEntry entry, IIndex index, bool original)
     {
         var values = new object?[index.Properties.Count];
-        try
+        for (var i = 0; i < values.Length; i++)
         {
-            for (var i = 0; i < values.Length; i++)
+            // The original values are not kept for every property by some change-tracking proxies. This is only an
+            // ordering aid, so go without.
+            if (AsProperty(index.Properties[i]) is not { } property || (original && !CanHaveOriginalValue(entry, property)))
             {
-                if (AsProperty(index.Properties[i]) is not { } property)
-                {
-                    return null;
-                }
-
-                values[i] = original ? entry.GetOriginalValue(property) : entry.GetCurrentValue(property);
+                return null;
             }
-        }
-        catch (InvalidOperationException)
-        {
-            // The original values are not available, see TryGetKeys. This is only an ordering aid, so go without.
-            return null;
+
+            values[i] = original ? entry.GetOriginalValue(property) : entry.GetCurrentValue(property);
         }
 
         return Array.IndexOf(values, null) >= 0 ? null : values;
@@ -264,8 +261,16 @@ internal static class MongoUniqueValueOrderer
         var anyModified = false;
         for (var i = 0; i < properties.Count; i++)
         {
-            // An index can include a member of a complex type (EF11), which has no key comparer; leave such an index alone.
+            // A member of an index through EF10 is always a property; from EF11 it is an IPropertyBase, and one that is not a
+            // property has no key comparer, so leave such an index alone.
             if (AsProperty(properties[i]) is not { } property)
+            {
+                return false;
+            }
+
+            // The original values are not kept for every property by some change-tracking proxies. This is only an ordering
+            // aid, so go without.
+            if (!CanHaveOriginalValue(entry, property))
             {
                 return false;
             }
@@ -279,34 +284,32 @@ internal static class MongoUniqueValueOrderer
             return false;
         }
 
-        try
+        var originalValues = new object?[properties.Count];
+        var currentValues = new object?[properties.Count];
+        var changed = false;
+        for (var i = 0; i < properties.Count; i++)
         {
-            var originalValues = new object?[properties.Count];
-            var currentValues = new object?[properties.Count];
-            var changed = false;
-            for (var i = 0; i < properties.Count; i++)
-            {
-                originalValues[i] = entry.GetOriginalValue(properties[i]);
-                currentValues[i] = entry.GetCurrentValue(properties[i]);
-                changed |= !comparers[i].Equals(originalValues[i], currentValues[i]);
-            }
-
-            if (!changed)
-            {
-                return false;
-            }
-
-            original = Array.IndexOf(originalValues, null) >= 0 ? null : originalValues;
-            current = Array.IndexOf(currentValues, null) >= 0 ? null : currentValues;
-            return original != null || current != null;
+            originalValues[i] = entry.GetOriginalValue(properties[i]);
+            currentValues[i] = entry.GetCurrentValue(properties[i]);
+            changed |= !comparers[i].Equals(originalValues[i], currentValues[i]);
         }
-        catch (InvalidOperationException)
+
+        if (!changed)
         {
-            // The original values are not available (some change-tracking proxies do not keep them for every property).
-            // This is only an ordering aid, so go without.
             return false;
         }
+
+        original = Array.IndexOf(originalValues, null) >= 0 ? null : originalValues;
+        current = Array.IndexOf(currentValues, null) >= 0 ? null : currentValues;
+        return original != null || current != null;
     }
+
+    private static bool CanHaveOriginalValue(IUpdateEntry entry, IProperty property)
+#if EF8
+        => property.GetOriginalValueIndex() >= 0;
+#else
+        => entry.CanHaveOriginalValue(property);
+#endif
 
     private static IProperty? AsProperty(IPropertyBase property)
         => property as IProperty;
