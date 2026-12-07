@@ -104,7 +104,8 @@ for every execution with the `QueryContext`, so parameter values are known:
   nothing from the documents, which the driver would evaluate on the client (`new DateTime(2008, 10, 24)`, `DateTime.Now`,
   `DateTime.Now.AddDays(-1)`, `DateTime.Now.ToUniversalTime()`; the evaluated value is what is checked, not its parts).
   A `DateTime` or `DateTime?` value evaluated here replaces the expression in the translated tree as a constant, so it is
-  evaluated once per execution and the value sent is the value checked; a sequence is checked and left for the driver to
+  evaluated once per execution and the value sent is the value checked (if the expression throws, it may have been
+  evaluated twice, once for the check and once by the driver, before the same exception surfaces); a sequence is checked and left for the driver to
   evaluate again. An expression that the driver evaluates whole (no lambda, no reference to the documents) whose type is
   a primitive (a number, `bool`, `char`), an enum, `string`, `decimal`, `Guid`, `TimeSpan`, `DateOnly`, `TimeOnly` or
   `DateTimeOffset`, or a nullable one of these (`DateTime.Now.Year`, a `TimeSpan` difference, a `bool` comparison), is

@@ -47,7 +47,9 @@ namespace MongoDB.EntityFrameworkCore.Query.Visitors;
 /// as a write of the property would be. So it gets the property's treatment: the message names the property, a
 /// <see cref="DateTimeKind.Local"/> value is accepted for a property configured with
 /// <c>HasDateTimeKind(DateTimeKind.Local)</c>, and for a property with a value converter the converted value is checked
-/// (only when it is a <see cref="DateTime"/>). Anywhere else (next to a computed value, as the receiver of a method, in a
+/// (only for a property whose model CLR type is <see cref="DateTime"/>, and only when the converter's provider type is
+/// <see cref="DateTime"/>; a property of another type whose converter produces a <see cref="DateTime"/> is not covered).
+/// Anywhere else (next to a computed value, as the receiver of a method, in a
 /// projection, conditional or coalesce) the value must be <see cref="DateTimeKind.Utc"/>.
 /// </para>
 /// </remarks>
@@ -355,8 +357,6 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
 
             return base.VisitMethodCall(node);
         }
-    }
-
 
         // The driver refuses to evaluate only calls on five of its own helper classes (DateTimeExtensions, LinqExtensions,
         // MongoEnumerable, Mql, StringExtensions) and AsQueryable. Every type in the driver's and in this provider's
@@ -366,6 +366,8 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor
             => declaringType != null
                && (declaringType.Assembly == typeof(MongoDB.Driver.Mql).Assembly
                    || declaringType.Assembly == typeof(MongoEFToLinqTranslatingExpressionVisitor).Assembly);
+    }
+
     /// <summary>
     /// Replaces query parameters with their values, so that an expression the driver evaluates can be evaluated here.
     /// </summary>
