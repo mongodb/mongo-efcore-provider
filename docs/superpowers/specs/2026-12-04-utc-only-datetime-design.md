@@ -37,7 +37,8 @@ the driver-LINQ translation does; see "Query values" below):
   such as `e.Date.AddDays(1)`, as the receiver of a method, in a `Contains` list, a projection or a conditional), and values
   the driver evaluates on the client (`new DateTime(...)`, `DateTime.Now`).
 - `ExecuteUpdate` setter values, including values inside a setter that reads the document.
-- Value converters whose provider type is `DateTime`.
+- Value converters whose provider type is `DateTime`: on writes for a property of any type; on query values only for a
+  `DateTime` property (see "Query values").
 
 Out of scope: `DateTimeOffset` (already unambiguous), `DateOnly`, reads (deserialization is unchanged).
 
@@ -102,19 +103,27 @@ for every execution with the `QueryContext`, so parameter values are known:
 - every constant, every query parameter (replaced by its value there), and every `DateTime` expression that references
   nothing from the documents, which the driver would evaluate on the client (`new DateTime(2008, 10, 24)`, `DateTime.Now`,
   `DateTime.Now.AddDays(-1)`, `DateTime.Now.ToUniversalTime()`; the evaluated value is what is checked, not its parts).
-  An expression that references nothing from the documents but evaluates to something other than a `DateTime`
-  (`DateTime.Now.Year`, a `TimeSpan` difference, a `bool` comparison) is not checked: the driver sends only its value, so
-  no `DateTime` is sent;
+  A `DateTime` or `DateTime?` value evaluated here replaces the expression in the translated tree as a constant, so it is
+  evaluated once per execution and the value sent is the value checked; a sequence is checked and left for the driver to
+  evaluate again. An expression that the driver evaluates whole (no lambda, no reference to the documents) whose type is
+  a primitive (a number, `bool`, `char`), an enum, `string`, `decimal`, `Guid`, `TimeSpan`, `DateOnly`, `TimeOnly` or
+  `DateTimeOffset`, or a nullable one of these (`DateTime.Now.Year`, a `TimeSpan` difference, a `bool` comparison), is
+  not checked: the driver sends only its value, so no `DateTime` is sent. An expression with a lambda in it
+  (`dates.Any(d => d > DateTime.Now)`) is walked into and checked, and so is a value of any other type (a tuple, an
+  anonymous type, `object`, an array) that may hold a `DateTime`;
 - each element of a sequence of `DateTime` or `DateTime?` (a `Contains` list);
 - this covers query filters and projections, the filters of `ExecuteUpdate`/`ExecuteDelete`, and the bodies of
   `ExecuteUpdate` setters that read the document, which are all translated through this visitor.
 
 A value compared directly with a property (`==`, `!=`, `<`, `<=`, `>`, `>=`, `Equals`, or as an element of a `Contains`
-list; the property may be owned, shadow through `EF.Property`, or nullable) is serialized by the driver with that
-property's serializer, so it gets the property's treatment, as for a write: the message names the property, a `Local`
-value is accepted when the property is configured as `Local`, and for a property with a value converter the converted
-value is checked when it is a `DateTime` (and nothing is checked when it is not). Everywhere else the value must be `Utc`
-(or `MinValue`/`MaxValue`). A value compared with
+list; the property is a `DateTime` or `DateTime?` property, and may be owned or shadow through `EF.Property`) is
+serialized by the driver with that property's serializer, so it gets the property's treatment, as for a write: the
+message names the property, a `Local` value is accepted when the property is configured as `Local`, and for a property
+with a value converter the converted value is checked when it is a `DateTime` (and nothing is checked when it is not).
+Not covered: a value compared with a property of another type whose converter produces a `DateTime` (a `DateTimeOffset`
+or `string` property, say). The comparison is only recorded for `DateTime` properties and the visitor only inspects
+`DateTime` values, so such a value is converted and sent without a check; writes of such a property are checked.
+Everywhere else the value must be `Utc` (or `MinValue`/`MaxValue`). A value compared with
 `DateTimeOffset.DateTime` or `.Date` may also be `Unspecified`: EF-473 takes it as the same wall-clock value, with no time
 zone conversion. With `AllowNonUtcDateTimes()` the visitor checks nothing.
 

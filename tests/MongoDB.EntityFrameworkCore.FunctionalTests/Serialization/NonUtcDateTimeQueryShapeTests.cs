@@ -331,6 +331,10 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         AssertRejected(() => db.Entities.Where(e => e.Date > DateTime.Now.AddDays(-1)).ToList(), "Kind=Local");
         AssertRejected(() => db.Entities.Where(e => e.Year == DateTime.Now.Year && e.Date > DateTime.Now).ToList(), "Kind=Local");
         AssertRejected(() => db.Entities.Select(e => new {Now = DateTime.Now}).ToList(), "Kind=Local");
+
+        // A bool that references nothing from the documents is still checked inside when it contains a lambda.
+        var dates = new List<DateTime> {B};
+        AssertRejected(() => db.Entities.Where(e => dates.Any(d => d > DateTime.Now)).ToList(), "Kind=Local");
     }
 
     // A DateTime value that the driver evaluates is evaluated once per execution, here, and sent as a constant; so code in it
@@ -709,6 +713,55 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         using var db = SingleEntityDbContext.Create(collection, Configure);
         var unspecified = Unspecified;
         Assert.Equal("a", db.Entities.Where(e => e.When == unspecified).Select(e => e.Name).Single());
+    }
+
+    private class ConvertedToDateTimeEvent : BaseIdEntity
+    {
+        public string Name { get; set; } = "";
+        public DateTimeOffset Offset { get; set; }
+        public string Text { get; set; } = "";
+    }
+
+    // Both converters produce Unspecified DateTime values.
+    private static void ConfigureConvertedToDateTimeEvent(ModelBuilder mb)
+        => mb.Entity<ConvertedToDateTimeEvent>(b =>
+        {
+            b.Property(e => e.Offset).HasConversion(v => v.DateTime, v => new DateTimeOffset(v.Ticks, TimeSpan.Zero));
+            b.Property(e => e.Text).HasConversion(
+                v => DateTime.Parse(v, CultureInfo.InvariantCulture),
+                v => v.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Value_compared_with_a_non_DateTime_property_converted_to_DateTime_is_not_checked(bool allowNonUtc)
+    {
+        var collection = Database.CreateCollection<ConvertedToDateTimeEvent>(
+            nameof(Value_compared_with_a_non_DateTime_property_converted_to_DateTime_is_not_checked), allowNonUtc);
+        var offset = new DateTimeOffset(2008, 10, 24, 12, 0, 0, TimeSpan.Zero);
+        const string text = "2008-10-24T12:00:00";
+
+        // Writes check the converted value whatever the property's type.
+        using (var strict = SingleEntityDbContext.Create(collection, ConfigureConvertedToDateTimeEvent))
+        {
+            strict.Entities.Add(new ConvertedToDateTimeEvent {Name = "a", Offset = offset, Text = text});
+            AssertRejected(() => strict.SaveChanges(), "Kind=Unspecified");
+        }
+
+        using (var seed = SingleEntityDbContext.Create(
+                   collection, ConfigureConvertedToDateTimeEvent, optionsBuilderAction: AllowNonUtc(collection)))
+        {
+            seed.Entities.Add(new ConvertedToDateTimeEvent {Name = "a", Offset = offset, Text = text});
+            seed.SaveChanges();
+        }
+
+        // Not covered (see BREAKING-CHANGES.md): a query value is only checked against a property whose type is DateTime, so
+        // these values are converted to Unspecified DateTime values and sent through the host time zone, as written above.
+        using var db = SingleEntityDbContext.Create(
+            collection, ConfigureConvertedToDateTimeEvent, optionsBuilderAction: allowNonUtc ? AllowNonUtc(collection) : null);
+        Assert.Equal("a", db.Entities.Where(e => e.Offset == offset).Select(e => e.Name).Single());
+        Assert.Equal("a", db.Entities.Where(e => e.Text == text).Select(e => e.Name).Single());
     }
 
 #if !EF8
