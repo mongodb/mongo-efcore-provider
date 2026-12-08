@@ -169,12 +169,53 @@ public class BsonSerializerFactoryDateTimeTests
     }
 
     [Fact]
+    public void Scalar_nullable_DateTime_rejects_Unspecified_and_writes_null()
+    {
+        var entityType = Model();
+        var serializer = new BsonSerializerFactory().CreateTypeSerializer(entityType.FindProperty("MaybeWhen")!);
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Serialize(serializer, new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified)));
+        Assert.StartsWith("Cannot write DateTime for property 'Entity.MaybeWhen' with Kind=Unspecified", exception.Message);
+
+        Assert.True(Serialize(serializer, null!)["v"].IsBsonNull);
+        Assert.True(Serialize(serializer, DateTime.UtcNow)["v"].IsBsonDateTime);
+    }
+
+    [Fact]
+    public void Local_kind_nullable_property_accepts_Local_and_rejects_Unspecified()
+    {
+        var entityType = Model(b => b.Entity<Entity>().Property(e => e.MaybeWhen).HasDateTimeKind(DateTimeKind.Local));
+        var serializer = new BsonSerializerFactory().CreateTypeSerializer(entityType.FindProperty("MaybeWhen")!);
+
+        var local = new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Local);
+        Assert.Equal(local.ToUniversalTime(), Serialize(serializer, local)["v"].ToUniversalTime());
+
+        Assert.Throws<InvalidOperationException>(
+            () => Serialize(serializer, new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified)));
+    }
+
+    [Fact]
+    public void Property_with_a_String_representation_still_validates()
+    {
+        // UtcDateTimeSerializer must stay IRepresentationConfigurable, or the representation is silently dropped.
+        var entityType = Model(b => b.Entity<Entity>().Property(e => e.When).HasBsonRepresentation(MongoDB.Bson.BsonType.String));
+        var serializer = new BsonSerializerFactory().CreateTypeSerializer(entityType.FindProperty("When")!);
+
+        Assert.Throws<InvalidOperationException>(
+            () => Serialize(serializer, new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified)));
+
+        var written = Serialize(serializer, new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Utc))["v"];
+        Assert.True(written.IsString);
+    }
+
+    [Fact]
     public void NonValidating_never_wraps()
     {
         Assert.Same(DateTimeSerializer.Instance, BsonSerializerFactory.NonValidating.CreateTypeSerializer(typeof(DateTime)));
     }
 
-    private static void Serialize(MongoDB.Bson.Serialization.IBsonSerializer serializer, object value)
+    private static MongoDB.Bson.BsonDocument Serialize(MongoDB.Bson.Serialization.IBsonSerializer serializer, object value)
     {
         var document = new MongoDB.Bson.BsonDocument();
         using var writer = new MongoDB.Bson.IO.BsonDocumentWriter(document);
@@ -182,6 +223,7 @@ public class BsonSerializerFactoryDateTimeTests
         writer.WriteName("v");
         serializer.Serialize(MongoDB.Bson.Serialization.BsonSerializationContext.CreateRoot(writer), default, value);
         writer.WriteEndDocument();
+        return document;
     }
 
     [Fact]

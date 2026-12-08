@@ -1,4 +1,4 @@
-/* Copyright 2023-present MongoDB Inc.
+﻿/* Copyright 2023-present MongoDB Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -364,5 +364,47 @@ public static class QueryableEncryptionSchemaGeneratorTests
         var field = Field(1, "Nested.Child.InnerSecret", "string");
         field["queries"] = new BsonDocument { { "queryType", "equality" }, { "contention", 4L } };
         Assert.Equal([field], fields);
+    }
+
+    class Dated
+    {
+        public ObjectId _id { get; set; }
+        public DateTime When { get; set; }
+    }
+
+    private static BsonDocument DateRangeQueries(DateTime min, DateTime max)
+    {
+        using var db = SingleEntityDbContext.Create<Dated>(mb => mb.Entity<Dated>(e =>
+        {
+            e.ToCollection("Dated");
+            e.Property(x => x.When).IsEncryptedForRange(min, max, Key(1));
+        }));
+        var schemas = QueryableEncryptionSchemaGenerator.GenerateSchemas(db.Model);
+        return schemas["Dated"]["fields"].AsBsonArray.Single().AsBsonDocument["queries"].AsBsonDocument;
+    }
+
+    [Fact]
+    public static void Range_bounds_of_Utc_DateTime_are_written_as_unshifted_BSON_dates()
+    {
+        var min = new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Utc);
+        var max = new DateTime(2028, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+        var queries = DateRangeQueries(min, max);
+
+        Assert.Equal(new DateTimeOffset(min).ToUnixTimeMilliseconds(), queries["min"].AsBsonDateTime.MillisecondsSinceEpoch);
+        Assert.Equal(new DateTimeOffset(max).ToUnixTimeMilliseconds(), queries["max"].AsBsonDateTime.MillisecondsSinceEpoch);
+    }
+
+    [Fact]
+    public static void Range_bounds_of_Unspecified_DateTime_are_not_validated()
+    {
+        // Documented as unchecked in BREAKING-CHANGES.md; the value depends on the host's time zone, so only the absence of
+        // an exception is pinned.
+        var unspecified = new DateTime(2008, 10, 24, 12, 0, 0, DateTimeKind.Unspecified);
+
+        var queries = DateRangeQueries(unspecified, unspecified.AddYears(1));
+
+        Assert.True(queries["min"].IsBsonDateTime);
+        Assert.True(queries["max"].IsBsonDateTime);
     }
 }

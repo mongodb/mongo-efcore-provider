@@ -146,4 +146,17 @@ public static class MongoOptionsExtensionTest
             "mongodb://localhost:1234", "MyDatabase", o => o.AllowNonUtcDateTimes().AllowNonUtcDateTimes(false));
         Assert.False(off.Options.FindExtension<MongoOptionsExtension>()!.AllowNonUtcDateTimes);
     }
+
+    [Fact]
+    public static void AllowNonUtcDateTimes_is_in_the_debug_info()
+    {
+        var strict = new Dictionary<string, string>();
+        var lenient = new Dictionary<string, string>();
+
+        new MongoOptionsExtension().Info.PopulateDebugInfo(strict);
+        new MongoOptionsExtension().WithAllowNonUtcDateTimes(true).Info.PopulateDebugInfo(lenient);
+
+        Assert.True(strict.ContainsKey("Mongo:AllowNonUtcDateTimes"));
+        Assert.NotEqual(strict["Mongo:AllowNonUtcDateTimes"], lenient["Mongo:AllowNonUtcDateTimes"]);
+    }
 }
