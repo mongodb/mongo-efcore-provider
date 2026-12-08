@@ -13,7 +13,9 @@
 * limitations under the License.
 */
 
+using System;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace MongoDB.EntityFrameworkCore.Infrastructure;
 
@@ -38,4 +40,21 @@ public class MongoDbContextOptionsBuilder : IMongoDbContextOptionsBuilderInfrast
     protected virtual DbContextOptionsBuilder OptionsBuilder { get; }
 
     DbContextOptionsBuilder IMongoDbContextOptionsBuilderInfrastructure.OptionsBuilder => OptionsBuilder;
+
+    /// <summary>
+    /// Allows <see cref="DateTime"/> values with <see cref="DateTimeKind.Unspecified"/> or <see cref="DateTimeKind.Local"/> to be
+    /// stored, converting them to UTC through the host's local time zone as earlier versions did. By default such values
+    /// throw <see cref="InvalidOperationException"/>, because the stored instant would depend on the time zone of the machine
+    /// running the application.
+    /// </summary>
+    /// <param name="allow"><see langword="true"/> to allow them (the default when called); <see langword="false"/> to reject them.</param>
+    /// <returns>The same builder so that multiple calls can be chained.</returns>
+    public virtual MongoDbContextOptionsBuilder AllowNonUtcDateTimes(bool allow = true)
+    {
+        var extension = (OptionsBuilder.Options.FindExtension<MongoOptionsExtension>() ?? new MongoOptionsExtension())
+            .WithAllowNonUtcDateTimes(allow);
+
+        ((IDbContextOptionsBuilderInfrastructure)OptionsBuilder).AddOrUpdateExtension(extension);
+        return this;
+    }
 }

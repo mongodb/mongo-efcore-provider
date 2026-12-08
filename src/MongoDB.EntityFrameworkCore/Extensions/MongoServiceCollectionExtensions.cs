@@ -163,6 +163,7 @@ public static class MongoServiceCollectionExtensions
             .TryAdd<IProviderConventionSetBuilder, MongoConventionSetBuilder>()
             .TryAdd<IValueGeneratorSelector, MongoValueGeneratorSelector>()
             .TryAdd<IDatabaseCreator>(p => p.GetRequiredService<IMongoDatabaseCreator>())
+            .TryAdd<ISingletonOptions, IMongoSingletonOptions>(p => p.GetRequiredService<IMongoSingletonOptions>())
             .TryAdd<IQueryContextFactory, MongoQueryContextFactory>()
             .TryAdd<ITypeMappingSource, MongoTypeMappingSource>()
             .TryAdd<IValueConverterSelector, MongoValueConverterSelector>()
@@ -180,7 +181,12 @@ public static class MongoServiceCollectionExtensions
                     .TryAddScoped<IMongoClientWrapper, MongoClientWrapper>()
                     .TryAddSingleton<MongoShapedQueryCompilingExpressionVisitorDependencies,
                         MongoShapedQueryCompilingExpressionVisitorDependencies>()
-                    .TryAddSingleton(new BsonSerializerFactory())
+                    .TryAddSingleton<IMongoSingletonOptions, MongoSingletonOptions>()
+                    .TryAddSingleton<BsonSerializerFactory>(p =>
+                    {
+                        var options = p.GetRequiredService<IMongoSingletonOptions>();
+                        return new BsonSerializerFactory(() => options.AllowNonUtcDateTimes);
+                    })
             )
             .TryAddCoreServices();
 

@@ -65,7 +65,7 @@ internal class MongoEFDiscriminator(IReadOnlyEntityType entityType) :
             return BsonValue.Create(value);
         }
 
-        var serializer = BsonSerializerFactory.CreateTypeSerializer(_discriminatorProperty);
+        var serializer = BsonSerializerFactory.NonValidating.CreateTypeSerializer(_discriminatorProperty);
 
         var document = new BsonDocument();
         using var writer = new BsonDocumentWriter(document);

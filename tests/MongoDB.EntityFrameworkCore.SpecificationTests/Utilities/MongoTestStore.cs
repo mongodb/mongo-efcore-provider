@@ -39,7 +39,9 @@ public class MongoTestStore : TestStore
         => throw new NotSupportedException();
 
     public override DbContextOptionsBuilder AddProviderOptions(DbContextOptionsBuilder builder)
-        => builder.UseMongoDB(TestServer.Client, Name);
+        // EF Core's inherited specification tests use DateTime literals with Kind=Unspecified, which we cannot edit; the
+        // provider's Utc-only check is covered by FunctionalTests/Serialization/NonUtcDateTime*Tests.
+        => builder.UseMongoDB(TestServer.Client, Name, o => o.AllowNonUtcDateTimes());
 
 #if !EF8
     protected override async Task InitializeAsync(Func<DbContext> createContext, Func<DbContext, Task>? seed,

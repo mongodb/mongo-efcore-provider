@@ -102,4 +102,61 @@ public static class MongoOptionsExtensionTest
         Assert.Same(extraOptions, options.CryptExtraOptions);
         Assert.Equal(QueryableEncryptionSchemaMode.Ignore, options.QueryableEncryptionSchemaMode);
     }
+
+    [Fact]
+    public static void AllowNonUtcDateTimes_defaults_to_false_and_can_be_set()
+    {
+        Assert.False(new MongoOptionsExtension().AllowNonUtcDateTimes);
+        Assert.True(new MongoOptionsExtension().WithAllowNonUtcDateTimes(true).AllowNonUtcDateTimes);
+    }
+
+    [Fact]
+    public static void AllowNonUtcDateTimes_survives_cloning_through_other_With_methods()
+    {
+        var options = new MongoOptionsExtension()
+            .WithAllowNonUtcDateTimes(true)
+            .WithDatabaseName("MyDatabase");
+
+        Assert.True(options.AllowNonUtcDateTimes);
+    }
+
+    [Fact]
+    public static void AllowNonUtcDateTimes_makes_service_providers_differ()
+    {
+        var strict = new MongoOptionsExtension().WithConnectionString("mongodb://localhost:1234").WithDatabaseName("D");
+        var lenient = strict.WithAllowNonUtcDateTimes(true);
+
+        Assert.False(strict.Info.ShouldUseSameServiceProvider(lenient.Info));
+        Assert.True(strict.Info.ShouldUseSameServiceProvider(strict.WithDatabaseName("D").Info));
+        Assert.NotEqual(strict.Info.GetServiceProviderHashCode(), lenient.Info.GetServiceProviderHashCode());
+    }
+
+    [Fact]
+    public static void AllowNonUtcDateTimes_can_be_set_through_the_options_builder()
+    {
+        var builder = new DbContextOptionsBuilder().UseMongoDB(
+            "mongodb://localhost:1234", "MyDatabase", o => o.AllowNonUtcDateTimes());
+
+        Assert.True(builder.Options.FindExtension<MongoOptionsExtension>()!.AllowNonUtcDateTimes);
+
+        var unset = new DbContextOptionsBuilder().UseMongoDB("mongodb://localhost:1234", "MyDatabase");
+        Assert.False(unset.Options.FindExtension<MongoOptionsExtension>()!.AllowNonUtcDateTimes);
+
+        var off = new DbContextOptionsBuilder().UseMongoDB(
+            "mongodb://localhost:1234", "MyDatabase", o => o.AllowNonUtcDateTimes().AllowNonUtcDateTimes(false));
+        Assert.False(off.Options.FindExtension<MongoOptionsExtension>()!.AllowNonUtcDateTimes);
+    }
+
+    [Fact]
+    public static void AllowNonUtcDateTimes_is_in_the_debug_info()
+    {
+        var strict = new Dictionary<string, string>();
+        var lenient = new Dictionary<string, string>();
+
+        new MongoOptionsExtension().Info.PopulateDebugInfo(strict);
+        new MongoOptionsExtension().WithAllowNonUtcDateTimes(true).Info.PopulateDebugInfo(lenient);
+
+        Assert.True(strict.ContainsKey("Mongo:AllowNonUtcDateTimes"));
+        Assert.NotEqual(strict["Mongo:AllowNonUtcDateTimes"], lenient["Mongo:AllowNonUtcDateTimes"]);
+    }
 }

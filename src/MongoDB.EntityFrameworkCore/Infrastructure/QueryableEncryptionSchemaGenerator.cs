@@ -166,7 +166,7 @@ public static class QueryableEncryptionSchemaGenerator
         using var writer = new BsonDocumentWriter(rangeQuerySchema);
         var context = BsonSerializationContext.CreateRoot(writer);
         var args = new BsonSerializationArgs();
-        var propertyTypeSerializer = BsonSerializerFactory.CreateTypeSerializer(property);
+        var propertyTypeSerializer = BsonSerializerFactory.NonValidating.CreateTypeSerializer(property);
 
         writer.WriteStartDocument();
         writer.WriteName("queryType");

@@ -4,6 +4,62 @@ Please note that this provider **does not follow traditional semantic versioning
 
 In order to evolve the provider as we introduce new features, we will be using the minor version number for breaking and significant changes to our EF Core provider. Please bear this in mind when upgrading to newer versions of the MongoDB EF Core Provider and ensure you read the release notes and this document for the latest in breaking change information.
 
+### `DateTime` values must have `Kind=Utc`; `Unspecified` and `Local` throw unless `AllowNonUtcDateTimes()` is set
+
+#### Old behavior
+
+A `DateTime` with `Kind=Unspecified` or `Kind=Local` was converted to UTC with `DateTime.ToUniversalTime()` when stored, and when used as a query constant or parameter. `Unspecified` was treated as the host machine's local time zone, so the stored instant depended on the time zone of the machine running the application. Values were read back with `Kind=Utc`, so on a non-UTC host an `Unspecified` value did not round-trip: with a host in `Europe/London` on 24 Oct 2008 (BST, UTC+1), `new DateTime(2008, 10, 24)` was stored as `2008-10-23T23:00:00Z` and read back as `2008-10-23 23:00:00`.
+
+#### New behavior
+
+The provider throws `InvalidOperationException` ("Cannot write DateTime ...") when it would convert a `DateTime` with `Kind=Unspecified` or `Kind=Local` to BSON, or hand one to the driver to convert. The message names the property (where there is one) and the kind, and points at the opt-out. Reading is unchanged.
+
+The following are checked and rejected:
+
+- Writes (inserts, updates, replaces and deletes), including owned entities, `DateTime?`, and collections or arrays of `DateTime`. A modified entity writes its key and its modified properties, so an unchanged property of the entity itself is not checked; but whenever a document is written, every property of every owned entity in it is, changed or not. The filter that finds the document to update, replace or delete is checked too, so a disconnected `Remove`, `Attach` or `Update` of an entity whose `DateTime` key or concurrency token is `Unspecified` throws, even when the new value is `Utc`. A change of `Kind` alone is not detected by EF Core (`DateTime` equality ignores `Kind`), so it is not written and, for the entity itself, not checked.
+- `HasData` seed data, which `EnsureCreated` writes through the same path. An `Unspecified` seed value throws on the first `EnsureCreated`, after the collections have been created and before the indexes. The database then exists, so a later `EnsureCreated` does not seed it: drop the database, and use `Utc` seed values (or `AllowNonUtcDateTimes()`), before calling `EnsureCreated` again.
+- Query constants and parameters wherever they appear: compared with a property, next to a computed value such as `e.Date.AddDays(1)`, as the receiver of a method such as `start.AddDays(e.Count)`, in a projection, a conditional or a `??`, and each element of a list of `DateTime` or `DateTime?` used with `Contains`. In a list of objects (`object[]`, `IEnumerable<object>`) each `DateTime` element is checked too, and must be `Utc`. Queries that only compare two `DateTime` values from the documents (`e.Date > e.Other`) are unaffected.
+- `DateTime` values that the query computes without reading the documents, which the driver evaluates on the client, such as `new DateTime(2008, 10, 24)` or `DateTime.Now`. The evaluated value is what counts: `DateTime.Now.ToUniversalTime()` and `DateTime.UtcNow` are accepted, `DateTime.Now.AddDays(-1)` is not. The provider evaluates such a value once per execution and sends it as a constant (if the expression throws, it may have been evaluated twice before the same exception surfaces); a sequence of them, such as `new[] { DateTime.Now }`, is checked and then evaluated again by the driver, so code in it runs twice. An expression that the driver evaluates whole (no lambda, no reference to the documents) and whose value is a number, `bool`, `char`, `string`, enum, `decimal`, `Guid`, `TimeSpan`, `DateOnly`, `TimeOnly` or `DateTimeOffset` (or a nullable one), such as `DateTime.Now.Year`, is not checked, because no `DateTime` is sent. An expression with a lambda in it (`dates.Any(d => d > DateTime.Now)`) is checked inside, and so is one of any other type that may hold a `DateTime`, such as an `object` or an array (`new object[] { DateTime.Now }`).
+- `ExecuteUpdate` and `ExecuteDelete` filters and `ExecuteUpdate` setter values, including setters that read the document, such as `s.SetProperty(o => o.Due, o => start.AddDays(o.Days))` (EF Core 9 and later).
+- `DateTime.Now`, `DateTime.Today` and `DateTime.Parse("2008-10-24T12:00:00Z")` (which returns `Kind=Local`) are therefore rejected anywhere a `DateTime` is sent, except as described below. A property configured with `HasDateTimeKind(DateTimeKind.Utc)` or `HasDateTimeKind(DateTimeKind.Unspecified)` still rejects `Unspecified` and `Local` values. The rejection can be reported before an unrelated translation error in the same query; once the value is `Utc`, the other error is reported.
+
+The following are accepted:
+
+- A scalar `DateTime` property configured with `HasDateTimeKind(DateTimeKind.Local)` (or `[BsonDateTimeOptions(Kind = DateTimeKind.Local)]`) keeps accepting `Local` values (not `Unspecified`). This applies to the property's own value only, not to the elements of a collection or array property or to a `DateTime` produced by a value converter, which never honored those settings. In a query, a `Local` value is accepted where it is compared directly with such a property (`==`, `!=`, `<`, `<=`, `>`, `>=`, `Equals`, or as an element of a list used with `Contains`), as in `o.LocalCreated < DateTime.Now`; anywhere else (next to `o.LocalCreated.AddDays(1)`, in a projection, a conditional or a `??`) it must be `Utc`. When one owned type is owned in several places, the configuration of the ownership the query goes through applies; if the provider cannot tell which one it is (an element taken out of a collection such as `o.Visits[0].When` or `First()`, or a sequence built from two differently configured ownerships such as `Concat` or `Union`), the value is accepted as `Local` only if every ownership of the type configures the property the same way, and the message then names no property.
+- For a `DateTime` property with a value converter, a query value compared with it is checked after conversion, only when the provider type is `DateTime`. Writes check the converted value of a property of any type whose provider type is `DateTime`.
+- A value compared with `DateTimeOffset.DateTime` or `DateTimeOffset.Date` may also be `Unspecified`, whether it is a constant, a parameter or a value the driver evaluates: it is compared as the same wall-clock value, with no time zone conversion. `Local` is rejected there. `AllowNonUtcDateTimes()` preserves the old, incorrect conversion for a value the driver evaluates there (through the host's time zone, although the other side is a wall-clock value); the default no longer does, so for such a value it now sends a different, correct, instant.
+- `DateTime.MinValue` and `DateTime.MaxValue` (and so `default(DateTime)`), whatever their kind.
+
+The following are not checked, and keep converting through the host's time zone as before:
+
+- Writes of `DateTime` values inside a `Dictionary<string, DateTime>`, and of `DateTime` members of a struct, whether the struct is the property's type or the element type of a collection or array property. The provider serializes these without a `DateTime` serializer of its own, so the driver uses the one from its registry. In a query, a value compared with a member of such a value (`o.Span.Start == x`, `o.Map["k"] == x`) is checked and must be `Utc`; a whole struct value (`o.Span == new Period { ... }`) is not.
+- A query constant or captured variable of another type that holds a `DateTime`, such as a tuple, an anonymous type, a struct or a class instance. (An owned entity compared with `==` or `Equals` is compared property by property, so its values are checked.)
+- Query values compared with a property whose type is not `DateTime` but whose value converter produces a `DateTime` (such as a `DateTimeOffset` or `string` property). Writes of such a property are checked. Use a converter that produces `Utc` values.
+- The `min` and `max` bounds given to `IsEncryptedForRange` for a `DateTime` property. They are written into the generated Queryable Encryption schema, not into documents. Use `Utc` bounds.
+
+A list that is not a collection (an iterator, an `IOrderedEnumerable<T>`, or a sequence class of the application's own) is enumerated once, and the checked list is sent in its place. A sequence that can be enumerated only once, when it ends up inside an expression that the driver evaluates (as in `oneShot.Concat(more).Contains(e.Date)` or `oneShot.Select(...)`) or is the receiver of a `Contains` method of its own class, is enumerated a second time by the driver: it is then empty, so the query matches nothing, with no error, where it matched rows before. Materialize such a sequence first, with `ToList()`.
+
+#### Why
+
+A BSON date is an absolute UTC instant. A value whose kind is not `Utc` is ambiguous, and converting it with the host's time zone made stored data and query results depend on where the application ran. Npgsql takes the same position for `timestamp with time zone`.
+
+#### Mitigations
+
+Use `DateTime.UtcNow`, `DateTime.SpecifyKind(value, DateTimeKind.Utc)` or `value.ToUniversalTime()`. For elements of a collection or array, use `Utc` values. To keep the old behavior, including conversion through the host's local time zone and `Unspecified` treated as local, set `MongoDbContextOptionsBuilder.AllowNonUtcDateTimes(bool allow = true)` for the context (stored on `MongoOptionsExtension.AllowNonUtcDateTimes`, set with `WithAllowNonUtcDateTimes`):
+
+```csharp
+// Before: depended on the host time zone
+order.OrderDate = new DateTime(2008, 10, 24);
+
+// After: explicit
+order.OrderDate = new DateTime(2008, 10, 24, 0, 0, 0, DateTimeKind.Utc);
+
+// Or restore the previous conversion for a context
+optionsBuilder.UseMongoDB(connectionString, databaseName, o => o.AllowNonUtcDateTimes());
+```
+
+The option is held by the internal service provider. With `UseInternalServiceProvider`, set `AllowNonUtcDateTimes` the same way for every context that shares the service provider: using a context configured differently from the first one throws `InvalidOperationException`. An application that registers its own `BsonSerializerFactory` instance in that service provider does not get the opt-out: the public parameterless constructor now creates a factory that rejects non-`Utc` values, and the provider keeps an instance that is already registered, so writes and queries keep rejecting them whatever `AllowNonUtcDateTimes()` says.
+
 ### A `byte[]` row version is now generated and stored as `_version`; a row version of any other unsupported type is rejected
 
 #### Old behavior

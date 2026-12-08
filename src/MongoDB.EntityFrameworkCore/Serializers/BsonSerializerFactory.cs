@@ -53,19 +53,55 @@ public sealed class BsonSerializerFactory
 
     private readonly ConcurrentDictionary<IReadOnlyEntityType, IBsonSerializer> _entitySerializersCache = new();
 
+    private readonly ConcurrentDictionary<(IReadOnlyProperty? Property, IReadOnlyProperty? NamedProperty), IBsonSerializer>
+        _dateTimeSerializersCache = new();
+
+    private readonly Func<bool> _allowNonUtcDateTimes;
+
+    /// <summary>
+    /// Creates a <see cref="BsonSerializerFactory"/> that only accepts <see cref="DateTimeKind.Utc"/> <see cref="DateTime"/> values.
+    /// </summary>
+    public BsonSerializerFactory()
+        : this(() => false)
+    {
+    }
+
+    internal BsonSerializerFactory(Func<bool> allowNonUtcDateTimes)
+    {
+        _allowNonUtcDateTimes = allowNonUtcDateTimes;
+    }
+
+    /// <summary>
+    /// A factory that never wraps a <see cref="DateTime"/> serializer, so it returns the driver's serializers unchanged. Used
+    /// for reading (which is never validated), for the field serializers handed to driver LINQ (which requires both operands
+    /// of a comparison to have equal serializers, so query constants and parameters are validated by the translation
+    /// instead), for discriminator values, and for the bounds of a Queryable Encryption range index in the generated schema,
+    /// which are therefore not validated.
+    /// </summary>
+    internal static readonly BsonSerializerFactory NonValidating = new(() => true);
+
+    /// <summary>
+    /// <see langword="true"/> if non-Utc <see cref="DateTime"/> values are accepted (the <c>AllowNonUtcDateTimes()</c> option).
+    /// </summary>
+    internal bool AllowNonUtcDateTimes => _allowNonUtcDateTimes();
+
     internal IBsonSerializer GetEntitySerializer(IReadOnlyEntityType entityType) =>
         _entitySerializersCache.GetOrAdd(entityType, CreateEntitySerializer);
 
     internal IBsonSerializer CreateEntitySerializer(IReadOnlyEntityType entityType) =>
         CreateGenericSerializer(typeof(EntitySerializer<>), [entityType.ClrType], entityType, this);
 
-    internal static IBsonSerializer CreateTypeSerializer(Type type, IReadOnlyProperty? property = null)
+    // namedProperty only feeds error messages (a value converter's provider type, and the elements of an array or collection,
+    // are serialized without the property, so that the property's DateTimeKind configuration keeps being ignored there, as it
+    // always was; the message still names the property).
+    internal IBsonSerializer CreateTypeSerializer(
+        Type type, IReadOnlyProperty? property = null, IReadOnlyProperty? namedProperty = null)
         => type switch
         {
             _ when type == typeof(bool) => BooleanSerializer.Instance,
             _ when type == typeof(byte) => ByteSerializer.Instance,
             _ when type == typeof(char) => new CharSerializer(),
-            _ when type == typeof(DateTime) => GetDateTimeSerializer(property),
+            _ when type == typeof(DateTime) => GetDateTimeSerializer(property, namedProperty),
             _ when type == typeof(DateTimeOffset) => new DateTimeOffsetSerializer(),
             _ when type == typeof(DateOnly) => DateOnlySerializer.Instance,
             _ when type == typeof(TimeOnly) => TimeOnlySerializer.Instance,
@@ -90,13 +126,14 @@ public sealed class BsonSerializerFactory
             _ when type == typeof(BinaryVectorPackedBit) => BinaryVectorPackedBitSerializer,
             _ when type.IsEnum => EnumSerializer.Create(type),
             {IsArray: true}
-                => GetArraySerializer(type, CreateTypeSerializer(type.GetElementType()!)),
+                => GetArraySerializer(type, CreateTypeSerializer(type.GetElementType()!, namedProperty: property ?? namedProperty)),
             {IsGenericType: true} when type.GetGenericTypeDefinition() == typeof(Nullable<>)
-                => GetNullableSerializer(type.GetGenericArguments()[0], property),
+                => GetNullableSerializer(type.GetGenericArguments()[0], property, namedProperty),
             {IsGenericType: true} when SupportsDictionary(type)
                 => GetDictionarySerializer(type),
             {IsGenericType: true}
-                => GetCollectionSerializer(type, CreateTypeSerializer(type.GetGenericArguments()[0])),
+                => GetCollectionSerializer(
+                    type, CreateTypeSerializer(type.GetGenericArguments()[0], namedProperty: property ?? namedProperty)),
             {IsValueType: true, IsPrimitive: false}
                 // Adapted from BsonClassMapSerializationProvider in the C# driver
                 => (IBsonSerializer)Activator.CreateInstance(
@@ -139,7 +176,7 @@ public sealed class BsonSerializerFactory
             _ => BsonType.Document
         };
 
-    internal static IBsonSerializer CreateTypeSerializer(IReadOnlyProperty property)
+    internal IBsonSerializer CreateTypeSerializer(IReadOnlyProperty property)
     {
         if (property.FindTypeMapping() is {Converter: { } converter})
         {
@@ -153,7 +190,7 @@ public sealed class BsonSerializerFactory
             : serializer;
     }
 
-    private static IBsonSerializer CreateValueConverterSerializer(ValueConverter converter, IReadOnlyProperty property)
+    private IBsonSerializer CreateValueConverterSerializer(ValueConverter converter, IReadOnlyProperty property)
     {
         if (converter.ModelClrType.IsNullableValueType())
         {
@@ -165,7 +202,7 @@ public sealed class BsonSerializerFactory
                 }).HasConversion(x => x, y => y) becomes .HasConversion(new ValueConverter(x => x, y => y));");
         }
 
-        var typeSerializer = CreateTypeSerializer(converter.ProviderClrType);
+        var typeSerializer = CreateTypeSerializer(converter.ProviderClrType, namedProperty: property);
 
         if (property.GetBsonRepresentation() is { } bsonRepresentation)
         {
@@ -205,7 +242,7 @@ public sealed class BsonSerializerFactory
         return converterConfigurable.WithConverter(new RepresentationConverter(allowOverflow, allowTruncation));
     }
 
-    private static DateTimeSerializer GetDateTimeSerializer(IReadOnlyProperty? property)
+    private static DateTimeSerializer GetDriverDateTimeSerializer(IReadOnlyProperty? property)
         => property?.GetDateTimeKind() switch
         {
             DateTimeKind.Local => DateTimeSerializer.LocalInstance,
@@ -213,8 +250,26 @@ public sealed class BsonSerializerFactory
             _ => DateTimeSerializer.Instance
         };
 
-    private static IBsonSerializer GetNullableSerializer(Type elementType, IReadOnlyProperty? property)
-        => CreateGenericSerializer(typeof(NullableSerializer<>), [elementType], CreateTypeSerializer(elementType, property));
+    private IBsonSerializer GetDateTimeSerializer(IReadOnlyProperty? property, IReadOnlyProperty? namedProperty)
+    {
+        var driverSerializer = GetDriverDateTimeSerializer(property);
+        if (_allowNonUtcDateTimes())
+        {
+            return driverSerializer;
+        }
+
+        // The update pipeline asks for a serializer per property of every entity it writes, so the serializer is cached and
+        // the name for the error message is only formatted when a value is rejected.
+        return _dateTimeSerializersCache.GetOrAdd(
+            (property, namedProperty),
+            static (key, driver) => new UtcDateTimeSerializer(
+                driver, allowLocal: key.Property?.GetDateTimeKind() == DateTimeKind.Local, key.Property ?? key.NamedProperty),
+            driverSerializer);
+    }
+
+    private IBsonSerializer GetNullableSerializer(Type elementType, IReadOnlyProperty? property, IReadOnlyProperty? namedProperty)
+        => CreateGenericSerializer(
+            typeof(NullableSerializer<>), [elementType], CreateTypeSerializer(elementType, property, namedProperty));
 
     private static IBsonSerializer GetArraySerializer(Type type, IBsonSerializer childSerializer)
     {
@@ -281,7 +336,7 @@ public sealed class BsonSerializerFactory
         return CreateGenericSerializer(typeof(EnumerableInterfaceImplementerSerializer<,>), [type, itemType], childSerializer);
     }
 
-    internal static BsonSerializationInfo GetPropertySerializationInfo(IReadOnlyProperty property)
+    internal BsonSerializationInfo GetPropertySerializationInfo(IReadOnlyProperty property)
     {
         var serializer = CreateTypeSerializer(property);
 
