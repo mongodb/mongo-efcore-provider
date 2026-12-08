@@ -85,7 +85,7 @@ public class MongoUpdateReplaceTests : IDisposable
         _db.Attach(item);
         item.Code = to;
         _db.ChangeTracker.DetectChanges();
-        return Assert.Single(MongoUpdate.CreateAll([EntryFor(item)]));
+        return Assert.Single(MongoUpdate.CreateAll([EntryFor(item)], new BsonSerializerFactory()));
     }
 
     private MongoUpdate ReplaceCode(string? from, string? to)

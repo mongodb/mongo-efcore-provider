@@ -20,6 +20,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Update;
 using MongoDB.EntityFrameworkCore.Extensions;
+using MongoDB.EntityFrameworkCore.Serializers;
 using MongoDB.EntityFrameworkCore.Storage;
 
 namespace MongoDB.EntityFrameworkCore.UnitTests.Storage;
@@ -82,7 +83,7 @@ public class MongoUniqueValueOrdererComplexIndexTests : IDisposable
         place.Name = to;
         place.Address.Code = code;
         _db.ChangeTracker.DetectChanges();
-        return Assert.Single(MongoUpdate.CreateAll([EntryFor(place)]));
+        return Assert.Single(MongoUpdate.CreateAll([EntryFor(place)], new BsonSerializerFactory()));
     }
 
     private MongoUpdate ChangeCode(string from, string to)
@@ -91,7 +92,7 @@ public class MongoUniqueValueOrdererComplexIndexTests : IDisposable
         _db.Attach(place);
         place.Address.Code = to;
         _db.ChangeTracker.DetectChanges();
-        return Assert.Single(MongoUpdate.CreateAll([EntryFor(place)]));
+        return Assert.Single(MongoUpdate.CreateAll([EntryFor(place)], new BsonSerializerFactory()));
     }
 
     [Fact]
@@ -128,7 +129,7 @@ public class MongoUniqueValueOrdererComplexIndexTests : IDisposable
         _db.Remove(stored);
         var replacement = new Place { Id = stored.Id, Name = "b", Address = { Code = "4" } };
         _db.Add(replacement);
-        var frees = Assert.Single(MongoUpdate.CreateAll([EntryFor(replacement)]));
+        var frees = Assert.Single(MongoUpdate.CreateAll([EntryFor(replacement)], new BsonSerializerFactory()));
 
         Assert.Equal([frees, takes], MongoUniqueValueOrderer.Order([takes, frees]));
     }
