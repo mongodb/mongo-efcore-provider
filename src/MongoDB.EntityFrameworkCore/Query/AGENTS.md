@@ -201,6 +201,13 @@ Scope, joins, grouping:
     - Two element leaves of one element type in a projection need distinct `Identity` (the projection member) on their
       `ArrayAliasProjectionExpression` and element `RootReferenceExpression`: otherwise they are structurally equal and the shaper
       pipeline merges them into one variable declared only in the first array's lambda.
+    - **A scalar selector reads the stored value, not the tracked entity (#32).** `Select(<element leaf's keyed array>, l => <scalar body>)` is fused by
+      `StreamedCollectionSubstituter.TryStreamReferencedElementSelect` when the streaming shaper is chosen, the element type is not owned and is
+      `StreamingEligibility.IsEligible`, the alias is not also read whole, and `MongoElementSelectorRewriter` accepts the lambda, tracked or not: the cursor
+      evaluates it per element (`BuildReferencedCollectionSelectReader`) and yields the `List<TResult>`, so no element entity is constructed, resolved against
+      the change tracker or tracked, and an unsaved change to an already tracked row is never read. Because no entity is built, a property getter or
+      constructor normalization of the element type does not run, and a stored element missing a required scalar the lambda does NOT read no longer throws.
+      A selector the rewriter declines is still applied to the materialized, and under `TrackAll` tracked, entity.
   - **`Where` and `OrderBy`/`ThenBy` keys** use the same resolver via `NativeReferencedCollectionBinder`. Accept on "the
     resolver resolved a source", never on "it staged a new lookup" (an earlier op may have registered it). Stage nothing
     until the whole predicate/key translated, then relocate a trailing sort
