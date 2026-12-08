@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
@@ -29,12 +28,12 @@ namespace MongoDB.EntityFrameworkCore.Query.Visitors;
 /// Contains translates to an ordinary indexable <c>$in</c> on both the native and driver-LINQ paths.
 /// </summary>
 /// <remarks>
-/// A constant source is filtered once, here, at compile time. A query-parameter source cannot be (its value is
-/// per-execution), so it is replaced by an EF runtime parameter (<see cref="QueryCompilationContext.RegisterRuntimeParameter"/>)
-/// whose extractor re-applies the filter to the parameter's value on every execution. A predicate reading the clock
-/// always takes that per-execution path (a compile-time fold would bake the first reading into the cached plan), and
-/// one making a non-deterministic call is not folded at all. Only a predicate that
-/// references nothing but its own lambda parameter is folded; anything else is left untouched.
+/// The filtered collection is replaced by an EF runtime parameter (<see cref="QueryCompilationContext.RegisterRuntimeParameter"/>)
+/// whose extractor re-applies the filter to the source on every execution, whether the source is a constant, a query
+/// parameter or a closed inline array. Nothing is evaluated at compile time: a closed predicate can still call user code
+/// that reads mutable state, or read the clock, and a compile-time fold would bake the first answer into the cached plan.
+/// A predicate making a non-deterministic call is not folded at all. Only a predicate that references nothing but its
+/// own lambda parameter is folded; anything else is left untouched.
 /// </remarks>
 internal sealed class LocalCollectionFilterFoldingVisitor(QueryCompilationContext queryCompilationContext) : ExpressionVisitor
 {
@@ -74,17 +73,9 @@ internal sealed class LocalCollectionFilterFoldingVisitor(QueryCompilationContex
         var source = whereCall.Arguments[0];
         var toArray = EnumerableMethods.ToArray.MakeGenericMethod(whereCall.Method.GetGenericArguments()[0]);
 
-        // A constant source is filtered once, at compile time, unless the predicate reads the clock: that is a
-        // per-execution value, so it takes the runtime-parameter path below (the cached plan would otherwise keep the
-        // first execution's reading).
-        if (source is ConstantExpression && !RuntimeClock.ContainsClock(predicate))
-        {
-            var evaluate = Expression.Lambda<Func<object?>>(
-                Expression.Convert(Expression.Call(toArray, whereCall), typeof(object)));
-            folded = Expression.Constant(evaluate.Compile()(), toArray.ReturnType);
-            return true;
-        }
-
+        // Every source, constant included, is filtered per execution: a closed predicate can still call user code that
+        // reads mutable state (`e => Policy.IsAllowed(e)`) or the clock, and a compile-time fold would bake the first
+        // execution's answer into the cached plan.
         Expression? sourceValue = null;
         if (source is ConstantExpression)
         {

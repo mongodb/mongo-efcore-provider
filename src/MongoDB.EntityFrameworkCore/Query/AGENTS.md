@@ -310,9 +310,10 @@ Rendering (null/missing/dialect semantics):
   closed subtree holding one becomes a `MongoParameterExpression` with a `RuntimeEvaluator`, evaluated per `Build`; one
   predicate (`RuntimeClock.IsRuntimeEvaluable`) gates `IsSimpleValue` and the factory. `TryEvaluateClosedSubtree` declines
   any clock.
-- **Local-collection folding never folds a non-deterministic call or a clock member**
-  (`LocalCollectionFilterFoldingVisitor`). The fold runs in the preprocessor for every mode, so a folded
-  `Guid.NewGuid()`/`DateTime.UtcNow` would be baked into the cached plan.
+- **Local-collection folding never evaluates the filter at compile time** (`LocalCollectionFilterFoldingVisitor`). Every
+  source, constant included, becomes a runtime parameter filtered per execution, and a non-deterministic call is not folded
+  at all. The fold runs in the preprocessor for every mode, so a compile-time fold would bake a clock reading, or the answer
+  of user code over mutable state (`e => Policy.IsAllowed(e)`, which passes the closed-predicate check), into the cached plan.
 - **A non-deterministic call must stay in the tree for `NonDeterministicCalls` to refuse it.** EF's default filter only keeps
   `Random.Next` and `Guid.NewGuid`; `MongoEvaluatableExpressionFilter` keeps every call `IsNonDeterministic` recognizes
   (`NextDouble`, `NextSingle`, `NextInt64`, `Guid.CreateVersion7`), or EF parameterizes it and every row shares one value (EF-464).
