@@ -13,11 +13,17 @@
  * limitations under the License.
  */
 
+using System.Runtime.CompilerServices;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
+using MongoDB.EntityFrameworkCore.Storage;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.Diagnostics;
+using MongoDB.EntityFrameworkCore.Extensions;
+using MongoDB.EntityFrameworkCore.Metadata;
 
 namespace MongoDB.EntityFrameworkCore.FunctionalTests.Storage;
 
@@ -285,6 +291,358 @@ public class TransactionTests(TemporaryDatabaseFixture database)
         Assert.Contains("ambient transaction", ex.Message, StringComparison.OrdinalIgnoreCase);
 
         scope.Complete();
+    }
+
+    // Each AutoTransactionBehavior variant gets its own collection (named from the calling test plus the behavior)
+    // so variants never share data, and the context has the behavior applied.
+    private (IMongoCollection<SimpleEntity> Collection, SingleEntityDbContext<SimpleEntity> Db) CreateDb(
+        AutoTransactionBehavior behavior, [CallerMemberName] string? name = null)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(name, behavior);
+        var db = SingleEntityDbContext.Create(collection);
+        db.Database.AutoTransactionBehavior = behavior;
+        return (collection, db);
+    }
+
+    [Theory]
+    [InlineData(AutoTransactionBehavior.Always)]
+    [InlineData(AutoTransactionBehavior.WhenNeeded)]
+    [InlineData(AutoTransactionBehavior.Never)]
+    public void Ambient_TransactionScope_blocks_SaveChanges(AutoTransactionBehavior behavior)
+    {
+        var (collection, db) = CreateDb(behavior);
+        using var _ = db;
+        db.Entities.Add(new SimpleEntity { name = "ambient" });
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            var ex = Assert.Throws<NotSupportedException>(() => db.SaveChanges());
+            Assert.Contains("does not support ambient transactions", ex.Message);
+        }
+
+        Assert.Empty(collection.AsQueryable().ToList());
+    }
+
+    [Theory]
+    [InlineData(AutoTransactionBehavior.Always)]
+    [InlineData(AutoTransactionBehavior.WhenNeeded)]
+    [InlineData(AutoTransactionBehavior.Never)]
+    public async Task Ambient_TransactionScope_blocks_SaveChangesAsync(AutoTransactionBehavior behavior)
+    {
+        var (collection, db) = CreateDb(behavior);
+        await using var _ = db;
+        db.Entities.Add(new SimpleEntity { name = "ambient" });
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            var ex = await Assert.ThrowsAsync<NotSupportedException>(() => db.SaveChangesAsync());
+            Assert.Contains("does not support ambient transactions", ex.Message);
+        }
+
+        Assert.Empty(collection.AsQueryable().ToList());
+    }
+
+    [Theory]
+    [InlineData(AutoTransactionBehavior.Always)]
+    [InlineData(AutoTransactionBehavior.WhenNeeded)]
+    [InlineData(AutoTransactionBehavior.Never)]
+    public void Suppress_scope_inside_ambient_scope_allows_SaveChanges(AutoTransactionBehavior behavior)
+    {
+        var (collection, db) = CreateDb(behavior);
+        using var _ = db;
+        db.Entities.Add(new SimpleEntity { name = "suppressed" });
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        using (new TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            Assert.Equal(1, db.SaveChanges());
+        }
+
+        Assert.Single(collection.AsQueryable().ToList());
+    }
+
+    [Theory]
+    [InlineData(AutoTransactionBehavior.Always)]
+    [InlineData(AutoTransactionBehavior.WhenNeeded)]
+    [InlineData(AutoTransactionBehavior.Never)]
+    public void SaveChanges_can_be_retried_after_ambient_scope_ends(AutoTransactionBehavior behavior)
+    {
+        var (collection, db) = CreateDb(behavior);
+        using var _ = db;
+        var entity = new SimpleEntity { name = "retry" };
+        db.Entities.Add(entity);
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            Assert.Throws<NotSupportedException>(() => db.SaveChanges());
+        }
+
+        Assert.Equal(EntityState.Added, db.Entry(entity).State);
+        Assert.Equal(1, db.SaveChanges());
+        Assert.Equal(EntityState.Unchanged, db.Entry(entity).State);
+        Assert.Single(collection.AsQueryable().ToList());
+    }
+
+    [Fact]
+    public void SaveChanges_with_no_changes_under_ambient_scope_does_not_throw()
+    {
+        using var db = SingleEntityDbContext.Create(database.CreateCollection<SimpleEntity>());
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            // EF does not call the database when nothing changed, so there is nothing to protect.
+            Assert.Equal(0, db.SaveChanges());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ambient_TransactionScope_blocks_EnsureCreated_before_creating_anything(bool async)
+    {
+        var fresh = await TemporaryDatabaseFixture.CreateInitializedAsync();
+        using var db = SingleEntityDbContext.Create(fresh.MongoDatabase.GetCollection<SimpleEntity>("never_created"));
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            var ex = async
+                ? await Assert.ThrowsAsync<NotSupportedException>(() => db.Database.EnsureCreatedAsync())
+                : Assert.Throws<NotSupportedException>(() => db.Database.EnsureCreated());
+            Assert.Contains("does not support ambient transactions", ex.Message);
+        }
+
+        Assert.Empty(await (await fresh.MongoDatabase.ListCollectionNamesAsync()).ToListAsync());
+        Assert.True(async ? await db.Database.EnsureCreatedAsync() : db.Database.EnsureCreated());
+    }
+
+#if !EF8
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Ambient_TransactionScope_blocks_ExecuteDelete(bool twoPhase, bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: [twoPhase, async]);
+        collection.InsertOne(new SimpleEntity { name = "keep" });
+
+        using var db = SingleEntityDbContext.Create(collection);
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            // Take makes the plan two-phase (read ids, then delete by id) rather than a single deleteMany.
+            var query = twoPhase ? db.Entities.OrderBy(e => e.name).Take(1) : db.Entities.Where(e => e.name == "keep");
+            var ex = async
+                ? await Assert.ThrowsAsync<NotSupportedException>(() => query.ExecuteDeleteAsync())
+                : Assert.Throws<NotSupportedException>(() => query.ExecuteDelete());
+            Assert.Contains("does not support ambient transactions", ex.Message);
+        }
+
+        Assert.Single(collection.AsQueryable().ToList());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ambient_TransactionScope_makes_async_bulk_operations_return_a_faulted_task(bool twoPhase)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: [twoPhase]);
+        collection.InsertOne(new SimpleEntity { name = "keep" });
+
+        using var db = SingleEntityDbContext.Create(collection);
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            var query = twoPhase ? db.Entities.OrderBy(e => e.name).Take(1) : db.Entities.Where(e => e.name == "keep");
+
+            // The call itself must not throw: a Task-returning method reports failure through the Task, so
+            // callers that start several operations and await them later (Task.WhenAll) see the usual behavior.
+            var delete = query.ExecuteDeleteAsync();
+            var update = query.ExecuteUpdateAsync(s => s.SetProperty(e => e.name, "changed"));
+
+            await Assert.ThrowsAsync<NotSupportedException>(() => delete);
+            await Assert.ThrowsAsync<NotSupportedException>(() => update);
+        }
+
+        Assert.Equal("keep", Assert.Single(collection.AsQueryable().ToList()).name);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Ambient_TransactionScope_blocks_ExecuteUpdate(bool twoPhase, bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: [twoPhase, async]);
+        collection.InsertOne(new SimpleEntity { name = "keep" });
+
+        using var db = SingleEntityDbContext.Create(collection);
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            var query = twoPhase ? db.Entities.OrderBy(e => e.name).Take(1) : db.Entities.Where(e => e.name == "keep");
+            var ex = async
+                ? await Assert.ThrowsAsync<NotSupportedException>(() => query.ExecuteUpdateAsync(s => s.SetProperty(e => e.name, "changed")))
+                : Assert.Throws<NotSupportedException>(() => query.ExecuteUpdate(s => s.SetProperty(e => e.name, "changed")));
+            Assert.Contains("does not support ambient transactions", ex.Message);
+        }
+
+        Assert.Equal("keep", Assert.Single(collection.AsQueryable().ToList()).name);
+    }
+#endif
+
+    [Fact]
+    public async Task Ambient_TransactionScope_blocks_EnsureCreated_when_the_database_already_exists()
+    {
+        var collection = database.CreateCollection<SimpleEntity>(); // Forces the database to exist
+        using var db = SingleEntityDbContext.Create(collection);
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            Assert.Throws<NotSupportedException>(() => db.Database.EnsureCreated());
+            await Assert.ThrowsAsync<NotSupportedException>(() => db.Database.EnsureCreatedAsync());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ambient_TransactionScope_blocks_EnsureCreated_with_options(bool async)
+    {
+        var fresh = await TemporaryDatabaseFixture.CreateInitializedAsync();
+        using var db = SingleEntityDbContext.Create(fresh.MongoDatabase.GetCollection<SimpleEntity>("never_created"));
+        var options = new MongoDatabaseCreationOptions { CreateMissingCollections = false, CreateMissingIndexes = false };
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            var ex = async
+                ? await Assert.ThrowsAsync<NotSupportedException>(() => db.Database.EnsureCreatedAsync(options))
+                : Assert.Throws<NotSupportedException>(() => db.Database.EnsureCreated(options));
+            Assert.Contains("does not support ambient transactions", ex.Message);
+        }
+
+        Assert.Empty(await (await fresh.MongoDatabase.ListCollectionNamesAsync()).ToListAsync());
+    }
+
+    [Fact]
+    public void Explicit_transaction_survives_SaveChanges_rejected_by_ambient_scope()
+    {
+        var collection = database.CreateCollection<SimpleEntity>();
+
+        using var db = SingleEntityDbContext.Create(collection);
+        using var transaction = db.Database.BeginTransaction();
+        db.Entities.Add(new SimpleEntity { name = "explicit" });
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            Assert.Throws<NotSupportedException>(() => db.SaveChanges());
+        }
+
+        Assert.Equal(1, db.SaveChanges());
+        transaction.Commit();
+        Assert.Single(collection.AsQueryable().ToList());
+    }
+
+    [Fact]
+    public void SaveChanges_succeeds_on_a_thread_where_the_scope_does_not_flow()
+    {
+        var collection = database.CreateCollection<SimpleEntity>();
+
+        using var db = SingleEntityDbContext.Create(collection);
+        db.Entities.Add(new SimpleEntity { name = "other-thread" });
+
+        // The guard reads Transaction.Current, which a default (non-async-flow) scope does not carry to another thread.
+        using var scope = new TransactionScope();
+        var saved = 0;
+        Exception? error = null;
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                saved = db.SaveChanges();
+            }
+            catch (Exception e)
+            {
+                error = e;
+            }
+        });
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(error);
+        Assert.Equal(1, saved);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ambient_TransactionScope_blocks_EnsureDeleted(bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: [async]);
+        collection.InsertOne(new SimpleEntity { name = "keep" });
+
+        using var db = SingleEntityDbContext.Create(collection);
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            var ex = async
+                ? await Assert.ThrowsAsync<NotSupportedException>(() => db.Database.EnsureDeletedAsync())
+                : Assert.Throws<NotSupportedException>(() => db.Database.EnsureDeleted());
+            Assert.Contains("does not support ambient transactions", ex.Message);
+        }
+
+        Assert.Single(collection.AsQueryable().ToList());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ambient_TransactionScope_blocks_index_creation(bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: [async]);
+
+        using var db = SingleEntityDbContext.Create(collection, modelBuilder => modelBuilder.Entity<SimpleEntity>().HasIndex(e => e.name));
+        var creator = db.GetService<IMongoDatabaseCreator>();
+        var index = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(SimpleEntity))!.GetIndexes().Single();
+
+        // Each of these must fail before touching the server, whether or not the server is Atlas.
+        Func<Task>[] operations = async
+            ?
+            [
+                () => creator.CreateMissingIndexesAsync(),
+                () => creator.CreateMissingVectorIndexesAsync(),
+                () => creator.CreateMissingSearchIndexesAsync(),
+                () => creator.CreateIndexAsync(index)
+            ]
+            :
+            [
+                () => { creator.CreateMissingIndexes(); return Task.CompletedTask; },
+                () => { creator.CreateMissingVectorIndexes(); return Task.CompletedTask; },
+                () => { creator.CreateMissingSearchIndexes(); return Task.CompletedTask; },
+                () => { creator.CreateIndex(index); return Task.CompletedTask; }
+            ];
+
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            foreach (var operation in operations)
+            {
+                var ex = await Assert.ThrowsAsync<NotSupportedException>(operation);
+                Assert.Contains("does not support ambient transactions", ex.Message);
+            }
+        }
+
+        Assert.Equal(["_id_"], collection.Indexes.List().ToList().Select(i => i["name"].AsString));
+    }
+
+    [Fact]
+    public void Ambient_TransactionScope_does_not_block_waiting_for_indexes()
+    {
+        using var db = SingleEntityDbContext.Create(database.CreateCollection<SimpleEntity>());
+        var creator = db.GetService<IMongoDatabaseCreator>();
+
+        // Waiting only polls the server; it writes nothing, so it has no reason to refuse a scope.
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            creator.WaitForVectorIndexes(TimeSpan.FromSeconds(1));
+            creator.WaitForSearchIndexes(TimeSpan.FromSeconds(1));
+        }
     }
 
     [Fact]

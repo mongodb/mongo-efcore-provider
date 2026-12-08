@@ -81,6 +81,8 @@ public class MongoDatabaseWrapper : Database
     /// <returns>Number of documents affected during saving changes.</returns>
     public override int SaveChanges(IList<IUpdateEntry> entries)
     {
+        MongoTransactionEnlistmentManager.EnsureNoAmbientTransaction();
+
         var rootEntries = GetAllChangedRootEntries(entries);
         var updates = MongoUpdate.CreateAll(rootEntries).ToList();
         AddEntriesPromotedDuringSave(entries);
@@ -126,6 +128,8 @@ public class MongoDatabaseWrapper : Database
     /// <returns>Task that when resolved contains the number of documents affected during saving changes.</returns>
     public override async Task<int> SaveChangesAsync(IList<IUpdateEntry> entries, CancellationToken cancellationToken = default)
     {
+        MongoTransactionEnlistmentManager.EnsureNoAmbientTransaction();
+
         var rootEntries = GetAllChangedRootEntries(entries);
         var updates = MongoUpdate.CreateAll(rootEntries).ToList();
         AddEntriesPromotedDuringSave(entries);

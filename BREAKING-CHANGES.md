@@ -4,6 +4,37 @@ Please note that this provider **does not follow traditional semantic versioning
 
 In order to evolve the provider as we introduce new features, we will be using the minor version number for breaking and significant changes to our EF Core provider. Please bear this in mind when upgrading to newer versions of the MongoDB EF Core Provider and ensure you read the release notes and this document for the latest in breaking change information.
 
+### Commands that write to the database throw `NotSupportedException` when an ambient `System.Transactions` transaction exists
+
+#### Old behavior
+
+Inside a `TransactionScope` (or any other ambient `Transaction.Current`) the provider ignored the scope:
+
+- `SaveChanges` and `SaveChangesAsync` wrote in the provider's own implicit MongoDB transaction, or with no transaction (or in the explicit transaction, if one had been started with `Database.BeginTransaction()` before the scope).
+- `ExecuteUpdate` and `ExecuteDelete` (and their async versions) that run as a single command wrote outside the scope, in the explicit transaction if one was open.
+- `EnsureCreated` and `EnsureCreatedAsync` created the collections, indexes and seed data.
+- `EnsureDeleted`, `EnsureDeletedAsync`, `CreateIndex`, `CreateMissingIndexes`, `CreateMissingVectorIndexes`, `CreateMissingSearchIndexes` and their async versions ran outside the scope.
+
+Disposing the scope without calling `Complete()` did not undo any of it. `ExecuteUpdate` and `ExecuteDelete` queries that need two phases (for example with `Take`) already threw `InvalidOperationException` ("An ambient transaction has been detected...") when they had to start their own transaction. With `AutoTransactionBehavior.Never` they threw a different `InvalidOperationException`, and when an explicit transaction was already open they joined it and ran.
+
+#### New behavior
+
+`SaveChanges`, `SaveChangesAsync`, `ExecuteUpdate`, `ExecuteDelete`, `EnsureCreated`, `EnsureDeleted`, `IMongoDatabaseCreator.CreateIndex`, `IMongoDatabaseCreator.CreateMissingIndexes`, `IMongoDatabaseCreator.CreateMissingVectorIndexes`, `IMongoDatabaseCreator.CreateMissingSearchIndexes` and their async versions throw `NotSupportedException` ("The MongoDB EF Core Provider does not support ambient transactions...") when `Transaction.Current` is set, before anything is written or created, whatever the `AutoTransactionBehavior` and even if an explicit transaction is open. The async methods report this through the returned `Task`. `EnsureCreated` throws even when the database already exists and there is nothing to create. This includes the two-phase `ExecuteUpdate` and `ExecuteDelete`, which now throw `NotSupportedException` instead of `InvalidOperationException`.
+
+Not changed:
+
+- `Database.BeginTransaction()` under a scope still throws `InvalidOperationException`.
+- A `SaveChanges` with nothing to save does not reach the provider, so it still succeeds under a scope.
+- `WaitForVectorIndexes` and `WaitForSearchIndexes` (and their async versions) only poll the server and are not guarded.
+
+#### Why
+
+The MongoDB driver has no `System.Transactions` integration, so the scope can neither commit nor roll back the writes. Code that relied on the scope for atomicity got neither, and no error.
+
+#### Mitigations
+
+Use an explicit transaction (`context.Database.BeginTransaction()`) or the implicit transaction that `SaveChanges` creates, and remove the `TransactionScope`. If a scope has to stay in place for other resources, run the MongoDB calls inside `new TransactionScope(TransactionScopeOption.Suppress)`, accepting that they are not part of the scope. Call `EnsureCreated` outside any scope.
+
 ### A `byte[]` row version is now generated and stored as `_version`; a row version of any other unsupported type is rejected
 
 #### Old behavior

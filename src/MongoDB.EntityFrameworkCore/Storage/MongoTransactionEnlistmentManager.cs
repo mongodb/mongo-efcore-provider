@@ -21,14 +21,28 @@ namespace MongoDB.EntityFrameworkCore.Storage;
 
 /// <summary>
 /// Class to throw if ambient transactions such as those provided by
-/// <see cref="Transaction.Current"/> are attempted.
+/// <see cref="Transaction.Current"/> are attempted. The provider also uses it internally to reject
+/// commands that write to the database while an ambient transaction exists.
 /// </summary>
 public class MongoTransactionEnlistmentManager : ITransactionEnlistmentManager
 {
+    internal const string AmbientTransactionsNotSupportedMessage =
+        "The MongoDB EF Core Provider does not support ambient transactions. Consider explicit (Database.BeginTransaction) or implicit (DbContext.SaveChanges) transactions instead.";
+
+    // MongoDB has no System.Transactions integration, so a scope can neither commit nor roll back a write. Every
+    // command that might be expected to take part in the scope calls this first, so it fails closed instead of
+    // silently writing outside the scope.
+    internal static void EnsureNoAmbientTransaction()
+    {
+        if (Transaction.Current != null)
+        {
+            throw new NotSupportedException(AmbientTransactionsNotSupportedMessage);
+        }
+    }
+
     /// <inheritdoc />
     public void EnlistTransaction(Transaction? transaction)
-        => throw new NotSupportedException(
-            "The MongoDB EF Core Provider does not support ambient transactions. Consider explicit (Database.BeginTransaction) or implicit (DbContext.SaveChanges) transactions instead.");
+        => throw new NotSupportedException(AmbientTransactionsNotSupportedMessage);
 
     /// <inheritdoc />
     public Transaction? EnlistedTransaction
