@@ -13,9 +13,11 @@
  * limitations under the License.
  */
 
+using System;
 using System.Linq;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
 using MongoDB.EntityFrameworkCore.Query.Visitors;
 
@@ -45,11 +47,17 @@ public class MongoQueryTranslationPreprocessor : QueryTranslationPreprocessor
         query = VectorSearchExtractor.RemoveVectorSearchCalls(query, out var removed);
 
         // A derived-type root (Set<Dog>() over a Dog : Animal hierarchy) reads the whole collection unless it is narrowed by
-        // discriminator, so it would return, or fail to materialize, documents of sibling types. Not applied with a vector
-        // search: the replacer below re-attaches the call at the first root, which the narrowing would sit beneath.
+        // discriminator, so it would return, or fail to materialize, documents of sibling types. Not narrowed with a vector
+        // search: the replacer below re-attaches the call at the first root, which the narrowing would sit beneath, and
+        // $vectorSearch must be the first stage and can only pre-filter on indexed fields. A derived root is refused instead
+        // of returning sibling-type documents.
         if (removed == null)
         {
             query = DerivedEntityRootNarrower.Narrow(query);
+        }
+        else
+        {
+            ThrowIfDerivedVectorSearchRoot(removed);
         }
 
         query = base.Process(query);
@@ -92,6 +100,20 @@ public class MongoQueryTranslationPreprocessor : QueryTranslationPreprocessor
             }
 
             return base.VisitExtension(node);
+        }
+    }
+
+    private static void ThrowIfDerivedVectorSearchRoot(MethodCallExpression vectorSearch)
+    {
+        if (vectorSearch.Arguments[0] is EntityQueryRootExpression { EntityType: { BaseType: not null } derivedType }
+            && derivedType.FindDiscriminatorProperty() != null)
+        {
+            var rootType = derivedType.GetRootType();
+            throw new InvalidOperationException(
+                $"VectorSearch cannot be applied to the derived entity type '{derivedType.ClrType.ShortDisplayName()}' because "
+                + "$vectorSearch runs over the whole collection and would return documents of the other types stored in it. "
+                + $"Query the root type instead, for example Set<{rootType.ClrType.ShortDisplayName()}>().VectorSearch(...)"
+                + $".OfType<{derivedType.ClrType.ShortDisplayName()}>(), which filters the nearest neighbours by type after the search.");
         }
     }
 
