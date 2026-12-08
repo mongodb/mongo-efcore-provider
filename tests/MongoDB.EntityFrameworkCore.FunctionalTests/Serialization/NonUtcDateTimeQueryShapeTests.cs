@@ -725,6 +725,24 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         Assert.Equal(withYear(DateTime.Now.Year), Names(db.Entities.Where(e => e.Year == DateOnly.FromDateTime(DateTime.Now).Year)));
     }
 
+    // The value of the expression is what is checked, and it is not a DateTime: a Local or Unspecified value captured inside it
+    // is evaluated by the driver and never sent, so it is accepted, with or without the opt-out.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Non_utc_value_captured_inside_a_non_DateTime_value_evaluated_by_the_driver_is_not_checked(bool allowNonUtc)
+    {
+        var (collection, _) = SeedDated(allowNonUtc);
+        using var db = DatedContext(collection, allowNonUtc);
+        var local = Local;
+        var unspecified = Unspecified;
+
+        Assert.Equal(["a", "b", "c", "d"], Names(db.Entities.Where(e => (DateTime.UtcNow - local).Days > -100000)));
+        Assert.Equal(["a", "b", "c", "d"], Names(db.Entities.Where(e => (DateTime.UtcNow - unspecified).TotalDays > -100000)));
+        Assert.Equal(["a", "b", "c", "d"], Names(db.Entities.Where(e => local.Year > 0)));
+        Assert.Equal(["c", "d"], Names(db.Entities.Where(e => e.Count > 2 && local < DateTime.MaxValue)));
+    }
+
     [Fact]
     public void DateTime_values_evaluated_by_the_driver_are_still_checked_next_to_non_DateTime_ones()
     {
@@ -1321,6 +1339,71 @@ public class NonUtcDateTimeQueryShapeTests(TemporaryDatabaseFixture database) : 
         Assert.Contains(
             "{ \"$anyElementTrue\" : { \"$map\" : { \"input\" : \"$Slots\", \"as\" : \"v__0\", \"in\" : { \"$eq\" : [\"$$v__0.When\", ",
             spy.GetLogMessageByEventId(MongoEventId.ExecutedMqlQuery));
+    }
+
+    // On EF Core 8 and 9 a compiled query's parameter is named "__" and its own name, and the owned-instance Contains rewrite
+    // names its lambda parameter too: the rewrite must not take a name a query parameter can have ("__x" for a parameter
+    // declared as x), or the lambda parameter is replaced by that parameter's value.
+    [Fact]
+    public void Contains_of_an_owned_instance_in_a_compiled_query_whose_parameter_is_named_like_the_rewrite_lambda_parameter()
+    {
+        var collection = SeedItems(localSlots: false, ownsManyFirst: false, variant: null);
+        using var db = ItemContext(collection, localSlots: false, ownsManyFirst: false, allowNonUtc: false);
+        var namesWith = EF.CompileQuery(
+            (SingleEntityDbContext<Item> context, SharedSlot x)
+                => context.Entities.Where(i => i.Slots.Contains(x)).Select(i => i.Name));
+        var namesWithUnderscores = EF.CompileQuery(
+            (SingleEntityDbContext<Item> context, SharedSlot __x)
+                => context.Entities.Where(i => i.Slots.Contains(__x)).Select(i => i.Name));
+
+        Assert.Equal(["a"], namesWith(db, new SharedSlot {When = Utc}).ToArray());
+        Assert.Equal(["a"], namesWithUnderscores(db, new SharedSlot {When = Utc}).ToArray());
+        AssertRejected(() => namesWith(db, new SharedSlot {When = Local}).ToList(), "'Item.Slots#SharedSlot.When'");
+        AssertRejected(() => namesWithUnderscores(db, new SharedSlot {When = Local}).ToList(), "'Item.Slots#SharedSlot.When'");
+    }
+
+    // A sequence that is not a collection and is in the tree as a constant (built with the Expression API; a captured variable is
+    // a query parameter or a member of a closure constant instead). EF Core enumerates it once itself. Strict mode checks it
+    // and sends the list it was enumerated into, so that the driver does not enumerate it again: the one-shot sequence of a
+    // constant is spent by EF Core before the provider sees it, so what is counted is the passes, which with the opt-out are
+    // EF Core's and the driver's, and in strict mode EF Core's and the check's.
+    private sealed class CountingSequence(params DateTime[] values) : IEnumerable<DateTime>
+    {
+        public int Passes { get; private set; }
+
+        public IEnumerator<DateTime> GetEnumerator()
+        {
+            Passes++;
+            return ((IEnumerable<DateTime>)values).GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static IQueryable<Event> ContainsConstantSequence(SingleEntityDbContext<Event> db, IEnumerable<DateTime> sequence)
+    {
+        var e = Expression.Parameter(typeof(Event), "e");
+        var contains = Expression.Call(
+            typeof(Enumerable), nameof(Enumerable.Contains), [typeof(DateTime)],
+            Expression.Constant(sequence, typeof(IEnumerable<DateTime>)), Expression.Property(e, nameof(Event.Date)));
+        return db.Entities.Where(Expression.Lambda<Func<Event, bool>>(contains, e));
+    }
+
+    [Fact]
+    public void Contains_with_a_sequence_held_in_a_constant_expression_is_not_enumerated_again_by_the_driver_in_strict_mode()
+    {
+        var collection = SeedEvents();
+        using var strict = Context(collection, allowNonUtc: false);
+        using var lenient = Context(collection, allowNonUtc: true);
+
+        var strictSequence = new CountingSequence(B, B.AddDays(3));
+        var lenientSequence = new CountingSequence(B, B.AddDays(3));
+        Assert.Equal(["a", "c"], Names(ContainsConstantSequence(strict, strictSequence)));
+        Assert.Equal(["a", "c"], Names(ContainsConstantSequence(lenient, lenientSequence)));
+        Assert.Equal(lenientSequence.Passes, strictSequence.Passes);
+
+        AssertRejected(
+            () => ContainsConstantSequence(strict, new CountingSequence(B, Local)).ToList(), "Event.Date");
     }
 
     private class ConvertedEvent : BaseIdEntity
