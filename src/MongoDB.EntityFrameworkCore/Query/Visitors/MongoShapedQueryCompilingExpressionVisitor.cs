@@ -14,11 +14,15 @@
  */
 
 using System;
+#if !EF8
+using System.Collections.Concurrent;
+#endif
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -91,6 +95,8 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
     private Expression VisitNonQuery(MongoNonQueryExpression nonQueryExpression)
     {
         var entityType = nonQueryExpression.SourceQuery.CollectionExpression.EntityType;
+
+        MongoBulkPlanBuilder.EnsureBulkRootTypeOrThrow(entityType, nonQueryExpression);
 
         if (nonQueryExpression.Strategy == MongoNonQueryExpression.BulkStrategy.TwoPhase)
         {

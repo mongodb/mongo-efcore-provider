@@ -25,6 +25,12 @@ namespace MongoDB.EntityFrameworkCore.Storage;
 /// <summary>
 /// Creates and deletes MongoDB databases.
 /// </summary>
+/// <remarks>
+/// MongoDB does not support ambient <see cref="System.Transactions.Transaction"/>s, so every method that creates or deletes
+/// a database, collection, index or document (<c>EnsureCreated</c>, <c>EnsureDeleted</c>, <c>CreateIndex</c> and the
+/// <c>CreateMissing*</c> methods, including their async versions) throws <see cref="System.NotSupportedException"/> when
+/// one exists, rather than silently ignoring it. Call them outside any <see cref="System.Transactions.TransactionScope"/>.
+/// </remarks>
 public interface IMongoDatabaseCreator : IDatabaseCreator
 {
     /// <summary>
@@ -34,6 +40,10 @@ public interface IMongoDatabaseCreator : IDatabaseCreator
     /// </summary>
     /// <param name="options">An <see cref="MongoDatabaseCreationOptions"/> object specifying additional actions to be taken.</param>
     /// <returns><see langword="true" /> if the database is created, <see langword="false" /> if it already existed.</returns>
+    /// <exception cref="System.NotSupportedException">
+    /// An ambient <see cref="System.Transactions.Transaction"/> exists. MongoDB does not support ambient transactions, so
+    /// this is checked before anything is created, even if the database already exists.
+    /// </exception>
     bool EnsureCreated(MongoDatabaseCreationOptions options);
 
     /// <summary>
@@ -45,6 +55,10 @@ public interface IMongoDatabaseCreator : IDatabaseCreator
     /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
     /// <returns>A task that represents the asynchronous save operation. The task result contains <see langword="true" /> if the database is created, <see langword="false" /> if it already existed.
     /// </returns>
+    /// <exception cref="System.NotSupportedException">
+    /// An ambient <see cref="System.Transactions.Transaction"/> exists. MongoDB does not support ambient transactions, so
+    /// this is checked before anything is created, even if the database already exists.
+    /// </exception>
     Task<bool> EnsureCreatedAsync(MongoDatabaseCreationOptions options, CancellationToken cancellationToken = default);
 
     /// <summary>

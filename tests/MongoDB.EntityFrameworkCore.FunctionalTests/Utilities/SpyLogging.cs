@@ -57,8 +57,29 @@ internal class SpyLoggerProvider : ILoggerProvider
     }
 
     /// <summary>
-    /// The plural of <see cref="GetLogMessageByEventId"/>, in source order, for a test that runs several queries on
-    /// one context.
+    /// The one message of a bulk <c>ExecuteDelete</c>/<c>ExecuteUpdate</c> event for the given round trip (<c>Command</c>,
+    /// <c>ReadTargets</c> or <c>WriteTargets</c>): a two-phase operation raises the event once for its read and once per batch written.
+    /// </summary>
+    public string GetBulkLogMessageByEventId(EventId eventId, string phase)
+        => Assert.Single(GetLogMessagesByEventId(eventId), message => message.Contains($"Phase={phase},"));
+
+    /// <summary>
+    /// The one log record for the event, including a record that carries an exception.
+    /// </summary>
+    public SpyLogRecord GetLogRecordByEventId(EventId eventId)
+    {
+        var key = eventId.Name![..eventId.Name!.LastIndexOf('.')];
+        var logger = Assert.Single(Loggers, s => s.Key == key).Value;
+        return Assert.Single(logger.Records, log => log.EventId == eventId);
+    }
+
+    /// <summary>
+    /// Every message logged for <paramref name="eventId"/>, in the order they were logged. Use this — not
+    /// <see cref="GetLogMessageByEventId"/> — when the event can legitimately fire more than once for one
+    /// operation (e.g. <c>ExecutingBulkDelete</c>, which fires once per phase-2 batch), and when the number of
+    /// occurrences is itself what the test is pinning. <see cref="GetLogMessageByEventId"/> deliberately keeps
+    /// its <c>Assert.Single</c> behaviour, so that tests expecting exactly one occurrence still fail loudly on
+    /// an ambiguous match.
     /// </summary>
     public IReadOnlyList<string> GetLogMessagesByEventId(EventId eventId)
     {

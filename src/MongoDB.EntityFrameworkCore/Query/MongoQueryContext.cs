@@ -16,7 +16,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking.Internal;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -31,6 +34,23 @@ public class MongoQueryContext : QueryContext
 {
     /// <summary>
     /// Create a <see cref="MongoQueryContext"/>.
+    /// </summary>
+    /// <param name="dependencies">The <see cref="QueryContextDependencies"/> this context specifies.</param>
+    /// <param name="mongoClient">The <see cref="IMongoClientWrapper"/> to use in executing this query.</param>
+    /// <param name="updateLogger">The <see cref="DbLoggerCategory.Update"/> logger used by bulk operations.</param>
+    public MongoQueryContext(
+        QueryContextDependencies dependencies,
+        IMongoClientWrapper mongoClient,
+        IDiagnosticsLogger<DbLoggerCategory.Update> updateLogger)
+        : base(dependencies)
+    {
+        MongoClient = mongoClient;
+        _updateLogger = updateLogger;
+    }
+
+    /// <summary>
+    /// Create a <see cref="MongoQueryContext"/> without supplying the <see cref="DbLoggerCategory.Update"/> logger. This is the constructor
+    /// shipped before bulk operations needed a logger; <see cref="UpdateLogger"/> is then resolved from the context's service provider on first use.
     /// </summary>
     /// <param name="dependencies">The <see cref="QueryContextDependencies"/> this context specifies.</param>
     /// <param name="mongoClient">The <see cref="IMongoClientWrapper"/> to use in executing this query.</param>
@@ -261,4 +281,13 @@ public class MongoQueryContext : QueryContext
 
     internal InternalEntityEntry? ReplayTryGetEntry(IKey key, object[] keyValues, bool throwOnNullKey, out bool hasNullKey)
         => base.TryGetEntry(key, keyValues, throwOnNullKey, out hasNullKey);
+
+    /// <summary>
+    /// The <see cref="DbLoggerCategory.Update"/> logger used to emit bulk delete/update diagnostics. Bulk
+    /// operations bypass SaveChanges, so MongoDatabaseWrapper's logger never fires for them.
+    /// </summary>
+    public virtual IDiagnosticsLogger<DbLoggerCategory.Update> UpdateLogger
+        => _updateLogger ??= Context.GetService<IDiagnosticsLogger<DbLoggerCategory.Update>>();
+
+    private IDiagnosticsLogger<DbLoggerCategory.Update>? _updateLogger;
 }

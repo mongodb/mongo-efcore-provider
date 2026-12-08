@@ -29,7 +29,11 @@ Only Storage may call the driver client/collection/session types directly.
 - **`AutoTransactionBehavior.Never` removes optimistic concurrency's atomicity**, not the tokens.
 - **Cross-collection atomicity comes from the transaction**, not `BulkWrite` (one per collection).
 - **Implicit transactions roll back on Dispose**; don't wrap the commit in a swallowing `catch`. Ambient
-  `System.Transactions` are rejected; `MongoTransaction` has a strict `Active → Committed | RolledBack | Failed →
+  `System.Transactions` are rejected: `MongoTransactionEnlistmentManager.EnsureNoAmbientTransaction()` runs first in
+  `SaveChanges[Async]`, `MongoBulkOperationExecutor.Execute[Async]` and every `MongoDatabaseCreator` method that creates
+  or deletes (`EnsureCreated`, `EnsureDeleted`, `CreateIndex`, `CreateMissing*`; the `WaitFor*` pollers are exempt), so
+  a write never silently ignores a `TransactionScope`; any new command that writes documents must call it.
+  `MongoTransaction` has a strict `Active → Committed | RolledBack | Failed →
   Disposed` state machine.
 - **`EnsureCreated` is idempotent by design** (re-applies seeds, re-creates indexes, tolerates duplicate-key errors
   while seeding). Seeding goes through the normal update pipeline.

@@ -60,6 +60,11 @@ concurrent processes never collide and the startup cleanup (which drops database
 another assembly's live databases. `[ModuleInitializer]` in `FunctionalTests/ModuleInitialization.cs`
 registers BSON serializers at load.
 
+A `[Theory]` variant needs its own collection: pass the variant values to `CreateCollection<T>(values: [...])` (or a
+helper that does), because the default name is the test method's and is shared by every variant. When a behavior is
+claimed to hold across an option (e.g. every `AutoTransactionBehavior`), parameterise the whole family of sibling tests
+over it (sync, async, retry, escape hatch) through one shared helper, not just the first test.
+
 | Feature area | Required env vars |
 |---|---|
 | CSFLE / Queryable Encryption | `CRYPT_SHARED_LIB_PATH` (unset ⇒ those tests skip silently) |
