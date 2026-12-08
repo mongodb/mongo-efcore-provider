@@ -38,7 +38,7 @@ Customers.
 
         AssertMql(
             """
-Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
+Customers.{ "$match" : { "City" : "London" } }
 """);
     }
 
@@ -70,7 +70,7 @@ Customers.{ "$match" : { "City" : { "$eq" : "London" } } }
 
         AssertMql(
             """
-Orders.{ "$lookup" : { "from" : "Products", "localField" : "CustomerID", "foreignField" : "CategoryName", "as" : "_lookup_ProductView" } }, { "$unwind" : { "path" : "$_lookup_ProductView", "preserveNullAndEmptyArrays" : true } }, { "$project" : { "Order" : "$$ROOT", "_lookup_ProductView" : "$_lookup_ProductView", "_id" : 0 } }
+Orders.{ "$lookup" : { "from" : "Products", "localField" : "CustomerID", "foreignField" : "CategoryName", "as" : "_lookup_ProductView" } }, { "$unwind" : { "path" : "$_lookup_ProductView", "preserveNullAndEmptyArrays" : true } }, { "$set" : { "_lookup_ProductView" : { "$ifNull" : ["$_lookup_ProductView", null] } } }
 """);
     }
 
@@ -110,7 +110,7 @@ CustomerQueryWithQueryFilter.{ "$match" : { "OrderCount" : { "$gt" : 0 } } }
 
         AssertMql(
             """
-Orders.{ "$match" : { "CustomerID" : { "$eq" : "ALFKI" } } }
+Orders.{ "$match" : { "CustomerID" : "ALFKI" } }
 """);
     }
 
@@ -128,7 +128,7 @@ Orders.{ "$match" : { "CustomerID" : { "$eq" : "ALFKI" } } }
 
         AssertMql(
             """
-Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "foreignField" : "_id", "as" : "_lookup_Customer" } }, { "$set" : { "_lookup_Customer" : { "$arrayElemAt" : ["$_lookup_Customer", 0] } } }, { "$match" : { "_lookup_Customer.City" : { "$eq" : "Seattle" } } }
+Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "foreignField" : "_id", "as" : "_lookup_Customer" } }, { "$unwind" : { "path" : "$_lookup_Customer", "preserveNullAndEmptyArrays" : true } }, { "$set" : { "_lookup_Customer" : { "$ifNull" : ["$_lookup_Customer", null] } } }, { "$match" : { "_lookup_Customer.City" : "Seattle" } }
 """);
     }
 
@@ -161,7 +161,7 @@ Orders.{ "$lookup" : { "from" : "Customers", "localField" : "CustomerID", "forei
 
         AssertMql(
             """
-Customers.{ "$group" : { "_id" : "$City", "Count" : { "$sum" : 1 }, "Sum" : { "$sum" : { "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$Address", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$Address" } } } } } }, { "$project" : { "Key" : "$_id", "Count" : "$Count", "Sum" : "$Sum", "_id" : 0 } }
+Customers.{ "$group" : { "_id" : "$City", "__agg0" : { "$sum" : 1 }, "__agg1" : { "$sum" : { "$strLenCP" : "$Address" } } } }, { "$project" : { "Key" : "$_id", "Count" : "$__agg0", "Sum" : "$__agg1", "_id" : 0 } }
 """);
     }
 
@@ -171,7 +171,7 @@ Customers.{ "$group" : { "_id" : "$City", "Count" : { "$sum" : 1 }, "Sum" : { "$
 
         AssertMql(
             """
-Customers.{ "$lookup" : { "from" : "Customers", "localField" : "City", "foreignField" : "City", "as" : "_lookup_Customer_City_City" } }, { "$match" : { "_lookup_Customer_City_City.0" : { "$exists" : true } } }, { "$sort" : { "ContactName" : 1 } }, { "$limit" : 2 }, { "$project" : { "City" : "$City", "ContactName" : "$ContactName", "_id" : 0 } }
+Customers.{ "$lookup" : { "from" : "Customers", "localField" : "City", "foreignField" : "City", "as" : "_lookup_Customer_City_City" } }, { "$match" : { "_lookup_Customer_City_City" : { "$ne" : null, "$not" : { "$size" : 0 } } } }, { "$sort" : { "ContactName" : 1 } }, { "$limit" : 2 }, { "$project" : { "City" : "$City", "ContactName" : "$ContactName", "_id" : 0 } }
 """);
     }
 
@@ -191,7 +191,7 @@ Customers.
 
         AssertMql(
             """
-Customers.{ "$count" : "v" }
+Customers.{ "$count" : "_v" }
 """);
     }
 
@@ -201,7 +201,7 @@ Customers.{ "$count" : "v" }
 
         AssertMql(
             """
-Customers.{ "$sort" : { "ContactTitle" : 1 } }, { "$limit" : 10 }, { "$count" : "v" }
+Customers.{ "$sort" : { "ContactTitle" : 1 } }, { "$limit" : 10 }, { "$count" : "_v" }
 """);
     }
 
@@ -211,7 +211,7 @@ Customers.{ "$sort" : { "ContactTitle" : 1 } }, { "$limit" : 10 }, { "$count" : 
 
         AssertMql(
             """
-Customers.{ "$limit" : 10 }, { "$count" : "v" }
+Customers.{ "$limit" : 10 }, { "$count" : "_v" }
 """);
     }
 

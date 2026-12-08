@@ -517,8 +517,21 @@ public class NativeAnonymousKeyJoinTests(TemporaryDatabaseFixture database) : IC
         foreach (var mode in new[] { MongoQueryProvider.Native, MongoQueryProvider.DriverLinq })
         {
             using var db = CreateContext(mode, out _);
-            var ex = Assert.Throws<MongoDB.Driver.Linq.ExpressionNotSupportedException>(() => Run(db));
-            Assert.Contains("Expression not supported", ex.Message);
+            var ex = Assert.ThrowsAny<Exception>(() => Run(db));
+            if (shape == "MixedHops")
+            {
+                // The second hop has no join-replacing lookup, so the translator refuses the chain (EF's translation failure) before the
+                // driver sees it. The exception type for an unsupported shape is not contract; the query must not run.
+                Assert.True(
+                    ex is MongoDB.Driver.Linq.ExpressionNotSupportedException
+                    || (ex is InvalidOperationException && ex.Message.Contains("could not be translated", StringComparison.Ordinal)),
+                    ex.ToString());
+            }
+            else
+            {
+                Assert.IsType<MongoDB.Driver.Linq.ExpressionNotSupportedException>(ex);
+                Assert.Contains("Expression not supported", ex.Message);
+            }
         }
     }
 

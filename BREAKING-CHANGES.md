@@ -6,6 +6,10 @@ In order to evolve the provider as we introduce new features, we will be using t
 
 ## Breaking changes in 8.5.0 / 9.2.0 / 10.1.0
 
+The default `MongoQueryProvider` is `DriverLinq`, the driver's LINQ provider that earlier releases use. The entries below are changes from the latest release that apply by default. Each says which query providers it affects; where it says "every query provider" or "default and `DriverLinq`", `DriverLinq` is affected too, so selecting it does not restore the previous behavior.
+
+Differences that appear only if you opt in to the `Native` or `NativeOnly` query provider are not changes from earlier releases. They are listed in [Opting in to the native query provider](#opting-in-to-the-native-query-provider) below.
+
 ### Models that use complex types now fail validation
 
 #### Old behavior
@@ -54,7 +58,7 @@ These calls now return `null` for a null or missing operand, as other EF Core pr
 
 Calls inside predicate lambdas (`Where`, `Any`, `All`, `Count`, `First`/`Single`/`Last` with a predicate, ...) are not rewritten: the empty string cannot surface as data there, and rewriting would defeat the index-friendly forms the driver renders for comparisons such as `ToUpper() == "X"`.
 
-One consequence is visible through a predicate: the native query translator treats a null or missing string as not equal to `""` (as SQL does), so `Where(x => x.S.Substring(0, 0) == "")` no longer keeps rows whose `S` is null or missing, where `MongoQueryProvider.DriverLinq` still does.
+One consequence is visible through a predicate if you select `MongoQueryProvider.Native`: the native query translator treats a null or missing string as not equal to `""` (as SQL does), so `Where(x => x.S.Substring(0, 0) == "")` no longer keeps rows whose `S` is null or missing, where `MongoQueryProvider.DriverLinq` still does.
 
 #### Why
 
@@ -100,7 +104,25 @@ Querying a derived type returning only that type is what EF Core means by it, an
 
 A query that relied on reading sibling documents through the derived set must query the base type (`Set<Animal>()`) instead.
 
-### A filtered join inner side is now honored, and `MongoQueryProvider.DriverLinq` refuses it
+### `EndsWith` with a constant no longer matches a value that ends in a newline
+
+#### Old behavior
+
+`Where(x => x.Text.EndsWith(".pdf"))` matched a document whose `Text` was `"a.pdf\n"`, a value that ends in a newline after the term, as well as `"a.pdf"`. The query was rendered by the driver's LINQ provider as an end-anchored regular expression whose anchor also matches before a final newline.
+
+#### New behavior
+
+The term is matched as an exact suffix, so only values that really end with it match: `"a.pdf\n"` no longer does. Overloads that threw before now work: `EndsWith(term, StringComparison.Ordinal)` and `EndsWith(term, StringComparison.OrdinalIgnoreCase)` previously threw `ExpressionNotSupportedException`, and a term containing a NUL character previously threw `ArgumentException`.
+
+#### Why
+
+A suffix test that also matches a value with extra trailing characters answered a different question from the one the query asked.
+
+#### Mitigations
+
+If stored values can carry a trailing newline and the old match was intended, normalize them, or match the newline explicitly: `x.Text.EndsWith(".pdf") || x.Text.EndsWith(".pdf\n")`.
+
+### A join with a filtered inner side now throws instead of returning unfiltered rows
 
 #### Old behavior
 
@@ -116,17 +138,17 @@ returned every order of each matching customer, including those with `OrderID >=
 
 #### New behavior
 
-The filter on the inner source is applied inside the join's `$lookup`, so only the filtered rows are joined, with or without an `Include`. Left joins keep the outer row with a `null` inner when no inner row passes the filter. A parameter in the filter is read on each execution.
+The default query provider, `MongoQueryProvider.DriverLinq`, cannot honor a filter on a join's inner source, so it now throws an exception whose message names the unsupported query shape instead of returning unfiltered rows. The same applies to a `Native`-mode query that falls back to driver-LINQ after the native translator declines for a different reason.
 
-`MongoQueryProvider.DriverLinq` cannot honor such a filter, so it now throws an exception whose message names the unsupported query shape for these queries instead of returning unfiltered rows. The same applies to a `Native`-mode query that falls back to driver-LINQ after the native translator declines for a different reason.
+With the opt-in `Native` or `NativeOnly` query provider the filter is honored: it is applied inside the join's `$lookup`, so only the filtered rows are joined, with or without an `Include`. Left joins keep the outer row with a `null` inner when no inner row passes the filter, and a parameter in the filter is read on each execution.
 
 #### Why
 
-The previous result was wrong: the query returned rows that its own `Where` excluded. Returning the filtered rows is what the LINQ query means, and what EF Core's in-memory provider returns.
+The previous result was wrong: the query returned rows that its own `Where` excluded. Throwing is safer than returning them, and the native translator returns what the LINQ query means, which is also what EF Core's in-memory provider returns.
 
 #### Mitigations
 
-If your application depended on the unfiltered result, remove the `Where` from the join's inner source and filter after the join, or apply the filter you actually want explicitly. Queries that already filtered the inner source correctly (for example by filtering after the join) are unaffected.
+If your application depended on the unfiltered result, remove the `Where` from the join's inner source and filter after the join, or apply the filter you actually want explicitly. Queries that already filtered the inner source correctly (for example by filtering after the join) are unaffected. To have the filter honored, select `MongoQueryProvider.Native`.
 
 ### A `null` or missing value for a required property of a composite-key entity now throws
 
@@ -237,7 +259,7 @@ modelBuilder.Entity<Order>().OwnsOne(o => o.ShippingAddress);
 
 #### New behavior
 
-`LogFragment` no longer includes the connection string at all; it now reports only `MongoClient`, `ClientSettings`, and `DatabaseName`.
+`LogFragment` no longer includes the connection string at all; it now reports only `MongoClient`, `ClientSettings`, and `DatabaseName` (and `QueryProvider` when it is not the default).
 
 #### Why
 
@@ -246,61 +268,6 @@ A password-only redaction still discloses the account and deployment topology, a
 #### Mitigations
 
 Use `DatabaseName` to distinguish contexts, or log non-sensitive parts of the connection string yourself if you need it. `PopulateDebugInfo`'s connection-string hash (`Mongo:ConnectionString`) is unchanged.
-
-### Query results can differ for a numeric cast in a `Where` clause
-
-#### Old behavior
-
-A numeric cast applied to a mapped property inside a `Where` clause — `(int)x.D`, `(double)x.Weight` — was translated by the MongoDB C# driver's LINQ provider, which for many shapes **silently dropped the cast** and filtered on the raw stored value instead:
-
-```c#
-context.Blogs.Where(x => (int)x.Score > 0);   // ran as though it were: x.Score > 0
-```
-
-#### New behavior
-
-The provider's own MQL translator now renders the cast explicitly, as `$toInt` / `$toLong` / `$toDouble` / `$toDecimal`, instead of handing the query to the driver's LINQ provider. Two observable consequences for a query that ran successfully in the latest released `10.0.x` / `9.1.x` / `8.4.x`:
-
-* **A narrowing cast compared against a constant now returns the C#-correct rows.** `Where(x => (int)x.D > 0)` over a document with `D = 0.5` previously matched (the cast was dropped, so `0.5 > 0` was evaluated); it no longer does, because `(int)0.5` is `0`. This is a deliberate correctness fix — the new result is the one C# itself produces for the same expression.
-
-* **A value outside the target type's range now raises a server error** where rows were previously returned. `Where(x => (int)x.D > 0)` over a document storing `D = 1e30` fails with `MongoDB.Driver.MongoCommandException: … Conversion would overflow target type in $convert with no onError value: 1e+30`. **The failure aborts the whole query, not just the offending document** — the conversion is evaluated for every document the query scans, including documents that would never have matched the predicate — so no rows are returned at all. Unchecked C# would instead have produced an unspecified truncated value for that document.
-
-#### Why
-
-Dropping a cast answers a different question from the one the query asked, and does so silently. Rendering it explicitly makes a filtered query agree with what the same expression means in C#.
-
-The overflow case is a deliberate choice between three answers that all differ: the previous behavior (rows, from a comparison the query did not ask for), unchecked C# (an unspecified value), and suppressing the error (a converted-to-`null` operand, which then participates in a BSON-ordering comparison and quietly moves the document into or out of the result depending on the operator). A loud failure is the only one of the three that cannot be mistaken for an answer, and a value that does not fit the cast's target type indicates a defect in the query or in the stored data.
-
-#### Mitigations
-
-In preference order:
-
-1. **Fix the expression or the data.** If the cast was incidental, remove it (`Where(x => x.D > 0)`) — that is the query the old behavior actually ran. If a stored value genuinely cannot fit the cast's target type, either widen the target (`(long)`, `(double)`) or correct the document.
-
-2. **Restore the previous behavior for the whole context** by opting out of the native translator:
-
-    ```c#
-    optionsBuilder.UseMongoDB(connectionString, databaseName)
-        .UseQueryProvider(MongoQueryProvider.DriverLinq);
-    ```
-
-    This routes every query through the driver's LINQ provider, as in earlier versions, and restores the old result for both consequences above.
-
-Queries with no numeric cast in their filter are unaffected, as are casts whose stored values all fit the target type and whose truncation does not change the comparison's outcome. A relational comparison (`<`, `<=`, `>`, `>=`) whose cast is applied to a **nullable** property is also unaffected: that shape still routes through the driver's LINQ provider, so it keeps the old behavior described above rather than either new consequence.
-
-### A document missing a field now compares equal to `null` in a projection or ordering
-
-#### Old behavior
-
-A null comparison used as a projected value or an ordering key — `Select(x => x.Text == null)`, `Select(x => x.NullableInt == null)`, `Select(x => string.IsNullOrEmpty(x.Text))`, `OrderBy(x => x.Text == null)` — answered `false` (and sorted as non-null) for a document with no element for that property at all, because the driver's aggregation `$eq` distinguishes a missing element from `null`.
-
-#### New behavior
-
-A missing element is treated as `null`: those expressions answer `true` and sort as null for such documents. This matches LINQ-to-objects over the materialized entities, and the same comparison in a `Where`, which already matched missing elements.
-
-#### Mitigations
-
-`UseQueryProvider(MongoQueryProvider.DriverLinq)` restores the old behavior.
 
 ### `ToUpper`/`ToLower` in a projection are applied client-side
 
@@ -315,22 +282,6 @@ The raw string is projected and the case mapping is applied client-side, in **ev
 #### Mitigations
 
 `UseQueryProvider(MongoQueryProvider.DriverLinq)` does **not** restore the old behavior. To keep the old `null` → `""` result, coalesce explicitly: `x.Text == null ? "" : x.Text.ToUpper()`.
-
-### `Equals(…, StringComparison.OrdinalIgnoreCase)` in a `Where` is Unicode-aware
-
-#### Old behavior
-
-`Where(x => x.Text.Equals("seattle", StringComparison.OrdinalIgnoreCase))` (and the static `string.Equals` form) ran as `$strcasecmp`, which folds ASCII characters only, so `"ÉCOLE"` did not match `"école"`.
-
-`Where(x => x.Text.ToLower() == "seattle")` / `ToUpper() == "SEATTLE"` already ran as an anchored case-insensitive regex (`/^seattle$/is`), which also matched a value with a trailing newline (`"seattle\n"`).
-
-#### New behavior
-
-A case-insensitive comparison against a constant is an anchored case-insensitive regex that folds non-ASCII characters too, so `"ÉCOLE"` now matches `"école"`. The regex is anchored with `\z`, so neither form matches a trailing newline any more: `"seattle\n"` no longer matches `ToLower() == "seattle"`.
-
-#### Mitigations
-
-`UseQueryProvider(MongoQueryProvider.DriverLinq)` restores the old behavior.
 
 ### Server-side date parts and calendar adds over a `HasDateTimeKind(DateTimeKind.Local)` property now throw
 
@@ -536,6 +487,81 @@ context.Orders.Where(o => o.Priority > threshold);
 ```
 
 For a genuinely per-row value, bring the rows to the client first: `context.Orders.AsEnumerable().Select(o => new { o.Id, R = Random.Shared.Next() })`.
+
+## Opting in to the native query provider
+
+`MongoQueryProvider.Native` and `NativeOnly` use the provider's own query translator. They are opt-in, so the following are not breaking changes. They describe where the native translator answers a query differently from the driver's LINQ provider (the default).
+
+### Query results can differ for a numeric cast in a `Where` clause
+
+#### With the driver's LINQ provider (the default)
+
+A numeric cast applied to a mapped property inside a `Where` clause — `(int)x.D`, `(double)x.Weight` — was translated by the MongoDB C# driver's LINQ provider, which for many shapes **silently dropped the cast** and filtered on the raw stored value instead:
+
+```c#
+context.Blogs.Where(x => (int)x.Score > 0);   // ran as though it were: x.Score > 0
+```
+
+#### With the `Native` query provider
+
+The provider's own MQL translator now renders the cast explicitly, as `$toInt` / `$toLong` / `$toDouble` / `$toDecimal`, instead of handing the query to the driver's LINQ provider. Two observable consequences, compared with the driver's LINQ provider, for a query that ran successfully in the latest released `10.0.x` / `9.1.x` / `8.4.x`:
+
+* **A narrowing cast compared against a constant now returns the C#-correct rows.** `Where(x => (int)x.D > 0)` over a document with `D = 0.5` previously matched (the cast was dropped, so `0.5 > 0` was evaluated); it no longer does, because `(int)0.5` is `0`. This is a deliberate correctness fix — the new result is the one C# itself produces for the same expression.
+
+* **A value outside the target type's range now raises a server error** where rows were previously returned. `Where(x => (int)x.D > 0)` over a document storing `D = 1e30` fails with `MongoDB.Driver.MongoCommandException: … Conversion would overflow target type in $convert with no onError value: 1e+30`. **The failure aborts the whole query, not just the offending document** — the conversion is evaluated for every document the query scans, including documents that would never have matched the predicate — so no rows are returned at all. Unchecked C# would instead have produced an unspecified truncated value for that document.
+
+#### Why
+
+Dropping a cast answers a different question from the one the query asked, and does so silently. Rendering it explicitly makes a filtered query agree with what the same expression means in C#.
+
+The overflow case is a deliberate choice between three answers that all differ: the previous behavior (rows, from a comparison the query did not ask for), unchecked C# (an unspecified value), and suppressing the error (a converted-to-`null` operand, which then participates in a BSON-ordering comparison and quietly moves the document into or out of the result depending on the operator). A loud failure is the only one of the three that cannot be mistaken for an answer, and a value that does not fit the cast's target type indicates a defect in the query or in the stored data.
+
+#### Choosing
+
+In preference order:
+
+1. **Fix the expression or the data.** If the cast was incidental, remove it (`Where(x => x.D > 0)`) — that is the query the old behavior actually ran. If a stored value genuinely cannot fit the cast's target type, either widen the target (`(long)`, `(double)`) or correct the document.
+
+2. **Use the driver's LINQ provider for the whole context**, which is the default and gives the previous behavior:
+
+    ```c#
+    optionsBuilder.UseMongoDB(connectionString, databaseName)
+        .UseQueryProvider(MongoQueryProvider.DriverLinq);
+    ```
+
+    This routes every query through the driver's LINQ provider, as in earlier versions, and gives the old result for both consequences above.
+
+Queries with no numeric cast in their filter are unaffected, as are casts whose stored values all fit the target type and whose truncation does not change the comparison's outcome. A relational comparison (`<`, `<=`, `>`, `>=`) whose cast is applied to a **nullable** property is also unaffected: that shape still routes through the driver's LINQ provider, so it keeps the old behavior described above rather than either new consequence.
+
+### A document missing a field now compares equal to `null` in a projection or ordering
+
+#### With the driver's LINQ provider (the default)
+
+A null comparison used as a projected value or an ordering key — `Select(x => x.Text == null)`, `Select(x => x.NullableInt == null)`, `Select(x => string.IsNullOrEmpty(x.Text))`, `OrderBy(x => x.Text == null)` — answered `false` (and sorted as non-null) for a document with no element for that property at all, because the driver's aggregation `$eq` distinguishes a missing element from `null`.
+
+#### With the `Native` query provider
+
+A missing element is treated as `null`: those expressions answer `true` and sort as null for such documents. This matches LINQ-to-objects over the materialized entities, and the same comparison in a `Where`, which already matched missing elements.
+
+#### Choosing
+
+The default, `UseQueryProvider(MongoQueryProvider.DriverLinq)`, keeps the driver's behavior.
+
+### `Equals(…, StringComparison.OrdinalIgnoreCase)` in a `Where` is Unicode-aware
+
+#### With the driver's LINQ provider (the default)
+
+`Where(x => x.Text.Equals("seattle", StringComparison.OrdinalIgnoreCase))` (and the static `string.Equals` form) ran as `$strcasecmp`, which folds ASCII characters only, so `"ÉCOLE"` did not match `"école"`.
+
+`Where(x => x.Text.ToLower() == "seattle")` / `ToUpper() == "SEATTLE"` already ran as an anchored case-insensitive regex (`/^seattle$/is`), which also matched a value with a trailing newline (`"seattle\n"`).
+
+#### With the `Native` query provider
+
+A case-insensitive comparison against a constant is an anchored case-insensitive regex that folds non-ASCII characters too, so `"ÉCOLE"` now matches `"école"`. The regex is anchored with `\z`, so neither form matches a trailing newline any more: `"seattle\n"` no longer matches `ToLower() == "seattle"`.
+
+#### Choosing
+
+The default, `UseQueryProvider(MongoQueryProvider.DriverLinq)`, keeps the driver's behavior.
 
 ## Breaking changes in 8.4.0 / 9.1.0 / 10.0.0
 

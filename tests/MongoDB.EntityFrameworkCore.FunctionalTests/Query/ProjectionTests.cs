@@ -19,6 +19,7 @@ using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.Diagnostics;
 using MongoDB.EntityFrameworkCore.FunctionalTests.Entities.Guides;
+using MongoDB.EntityFrameworkCore.FunctionalTests.Utilities;
 
 namespace MongoDB.EntityFrameworkCore.FunctionalTests.Query;
 
@@ -1362,7 +1363,11 @@ public class ProjectionTests(ReadOnlySampleGuidesFixture database)
         Assert.True(db.Planets.Select(p => p.name).Contains("Saturn"));
 
         var message = spyLogger.GetLogMessageByEventId(MongoEventId.ExecutedMqlQuery);
-        Assert.Contains("\"$match\" : { \"name\" : { \"$eq\" : \"Saturn\" } }", message);
+        Assert.Contains(
+            TestQueryProvider.IsDriverLinq
+                ? "\"$match\" : { \"name\" : \"Saturn\" }"
+                : "\"$match\" : { \"name\" : { \"$eq\" : \"Saturn\" } }",
+            message);
     }
 
     [Fact]

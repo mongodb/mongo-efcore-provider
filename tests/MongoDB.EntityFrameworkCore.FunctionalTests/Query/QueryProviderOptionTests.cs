@@ -23,18 +23,9 @@ namespace MongoDB.EntityFrameworkCore.FunctionalTests.Query;
 public class QueryProviderOptionTests
 {
     [Fact]
-    public void QueryProvider_defaults_to_Native()
-    {
-        var options = new DbContextOptionsBuilder<DbContext>();
-        new MongoDbContextOptionsBuilder(options); // no UseQueryProvider call
-        var ext = options.Options.FindExtension<MongoOptionsExtension>();
-        Assert.Null(ext); // no extension added by just constructing the builder
-    }
-
-    [Fact]
     public void QueryProvider_on_fresh_extension_defaults_to_the_process_default()
     {
-        // Native unless MONGODB_EF_QUERY_PROVIDER / MONGODB_EF_NATIVE_ONLY overrides the process-wide default.
+        // DriverLinq unless MONGODB_EF_QUERY_PROVIDER / MONGODB_EF_NATIVE_ONLY overrides the process-wide default.
         var ext = new MongoOptionsExtension();
         Assert.Equal(TestQueryProvider.Current, ext.QueryProvider);
     }
@@ -99,12 +90,12 @@ public class QueryProviderOptionTests
     }
 
     [Fact]
-    public void LogFragment_omits_query_provider_when_native_and_includes_when_not()
+    public void LogFragment_omits_query_provider_when_driver_linq_and_includes_when_not()
     {
-        var native = new MongoOptionsExtension().WithQueryProvider(MongoQueryProvider.Native);
-        var driverLinq = native.WithQueryProvider(MongoQueryProvider.DriverLinq);
+        var driverLinq = new MongoOptionsExtension().WithQueryProvider(MongoQueryProvider.DriverLinq);
+        var native = driverLinq.WithQueryProvider(MongoQueryProvider.Native);
 
-        Assert.DoesNotContain("QueryProvider", native.Info.LogFragment);
-        Assert.Contains("QueryProvider=DriverLinq", driverLinq.Info.LogFragment);
+        Assert.DoesNotContain("QueryProvider", driverLinq.Info.LogFragment);
+        Assert.Contains("QueryProvider=Native", native.Info.LogFragment);
     }
 }

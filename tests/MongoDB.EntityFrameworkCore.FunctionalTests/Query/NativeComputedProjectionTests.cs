@@ -19,6 +19,7 @@ using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.Extensions;
 using MongoDB.EntityFrameworkCore.Infrastructure;
@@ -335,14 +336,14 @@ public class NativeComputedProjectionTests(TemporaryDatabaseFixture database)
     }
 
     // Entity leaf + owned-collection .Count sibling: the whole-entity and count-leaf branches in one NewExpression.
-    // DriverLinq is excluded; see the _still_fails_under_explicit_DriverLinq test below.
     [Theory]
     [InlineData(MongoQueryProvider.NativeOnly)]
     [InlineData(MongoQueryProvider.Native)]
-    public void Mixed_whole_entity_and_owned_collection_count_leaf_works_in_both_native_modes(MongoQueryProvider mode)
+    [InlineData(MongoQueryProvider.DriverLinq)]
+    public void Mixed_whole_entity_and_owned_collection_count_leaf_works_in_every_mode(MongoQueryProvider mode)
     {
         var (collection, logs) = SeedCustomersWithPosts(
-            nameof(Mixed_whole_entity_and_owned_collection_count_leaf_works_in_both_native_modes) + mode);
+            nameof(Mixed_whole_entity_and_owned_collection_count_leaf_works_in_every_mode) + mode);
         using var db = CreateContext(collection, logs, mode, CustomerWithPostsModel);
 
         var results = db.Entities.Select(c => new { c, PostCount = c.Posts.Count })
@@ -353,19 +354,136 @@ public class NativeComputedProjectionTests(TemporaryDatabaseFixture database)
         Assert.Equal([2, 0, 1], results.Select(r => r.PostCount).ToArray());
     }
 
-    // Known gap (EF-443): `new { c, PostCount = c.Posts.Count }` has never worked under explicit DriverLinq. The
-    // mixed removing visitor now fails at compile time (InvalidOperationException, looking up a "PostCount" model
-    // property) rather than with a per-row NRE. Asserts only that it fails, so a fix makes this test fail: then
-    // delete it and add DriverLinq to the theory above.
-    [Fact]
-    public void Mixed_whole_entity_and_owned_collection_count_leaf_still_fails_under_explicit_DriverLinq()
+    // More shapes of an owned-collection Count beside a whole entity. The provider counts the stored array from the materialized
+    // document, so each of these exercises a different way that array can be shaped or named.
+    public static TheoryData<MongoQueryProvider> AllProviderModes
+        => new() { MongoQueryProvider.NativeOnly, MongoQueryProvider.Native, MongoQueryProvider.DriverLinq };
+
+    [Theory]
+    [MemberData(nameof(AllProviderModes))]
+    public void Owned_collection_LongCount_beside_a_whole_entity_works(MongoQueryProvider mode)
+    {
+        var (collection, logs) = SeedCustomersWithPosts(nameof(Owned_collection_LongCount_beside_a_whole_entity_works) + mode);
+        using var db = CreateContext(collection, logs, mode, CustomerWithPostsModel);
+
+        var results = db.Entities.Select(c => new { c, N = c.Posts.LongCount() }).OrderBy(r => r.c.Name).ToList();
+
+        Assert.Equal(["Alice", "Bob", "Carol"], results.Select(r => r.c.Name).ToArray());
+        Assert.Equal<long>([2, 0, 1], results.Select(r => r.N).ToArray());
+    }
+
+    [Theory]
+    [MemberData(nameof(AllProviderModes))]
+    public void Owned_collection_Count_is_zero_for_a_missing_or_null_stored_array(MongoQueryProvider mode)
+    {
+        var collectionName = TemporaryDatabaseFixtureBase.CreateCollectionName(
+            nameof(Owned_collection_Count_is_zero_for_a_missing_or_null_stored_array) + mode) + Guid.NewGuid().ToString("N")[..8];
+        database.MongoDatabase.GetCollection<BsonDocument>(collectionName).InsertMany([
+            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "Name", "Alice" }, { "Age", 1 }, { "Score", 1 }, { "Posts", new BsonArray { new BsonDocument { { "Heading", "a1" } } } } },
+            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "Name", "Bob" }, { "Age", 2 }, { "Score", 2 } },
+            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "Name", "Carol" }, { "Age", 3 }, { "Score", 3 }, { "Posts", BsonNull.Value } },
+        ]);
+        using var db = CreateContext(database.MongoDatabase.GetCollection<CustomerWithPosts>(collectionName), [], mode, CustomerWithPostsModel);
+
+        var results = db.Entities.Select(c => new { c, N = c.Posts.Count }).OrderBy(r => r.c.Name).ToList();
+
+        Assert.Equal(["Alice", "Bob", "Carol"], results.Select(r => r.c.Name).ToArray());
+        Assert.Equal([1, 0, 0], results.Select(r => r.N).ToArray());
+    }
+
+    [Theory]
+    [MemberData(nameof(AllProviderModes))]
+    public void Filtered_owned_collection_Count_beside_a_whole_entity_counts_only_matching_elements(MongoQueryProvider mode)
     {
         var (collection, logs) = SeedCustomersWithPosts(
-            nameof(Mixed_whole_entity_and_owned_collection_count_leaf_still_fails_under_explicit_DriverLinq));
-        using var db = CreateContext(collection, logs, MongoQueryProvider.DriverLinq, CustomerWithPostsModel);
+            nameof(Filtered_owned_collection_Count_beside_a_whole_entity_counts_only_matching_elements) + mode);
+        using var db = CreateContext(collection, logs, mode, CustomerWithPostsModel);
 
-        Assert.ThrowsAny<Exception>(
-            () => db.Entities.Select(c => new { c, PostCount = c.Posts.Count }).OrderBy(r => r.c.Name).ToList());
+        var query = db.Entities.Select(c => new { c, N = c.Posts.Count(p => p.Heading == "a1") }).OrderBy(r => r.c.Name);
+
+        if (mode == MongoQueryProvider.DriverLinq)
+        {
+            // Known gap, no ticket yet: the same shape fails the same way on main, because the stored array can only be counted whole.
+            // Pinned so a change to it is noticed; the native modes answer it.
+            var exception = Assert.Throws<InvalidOperationException>(() => query.ToList());
+            Assert.Contains("could not be found", exception.Message);
+            return;
+        }
+
+        Assert.Equal([1, 0, 0], query.ToList().Select(r => r.N).ToArray());
+    }
+
+    [Theory]
+    [MemberData(nameof(AllProviderModes))]
+    public void Two_owned_collections_counted_beside_a_whole_entity_each_read_their_own_array(MongoQueryProvider mode)
+    {
+        var collectionName = TemporaryDatabaseFixtureBase.CreateCollectionName(
+            nameof(Two_owned_collections_counted_beside_a_whole_entity_each_read_their_own_array) + mode) + Guid.NewGuid().ToString("N")[..8];
+        database.MongoDatabase.GetCollection<BsonDocument>(collectionName).InsertMany([
+            new BsonDocument
+            {
+                { "_id", ObjectId.GenerateNewId() }, { "Name", "Alice" },
+                { "Posts", new BsonArray { new BsonDocument { { "Heading", "a1" } }, new BsonDocument { { "Heading", "a2" } } } },
+                { "Tags", new BsonArray { new BsonDocument { { "Label", "t1" } } } },
+            },
+            new BsonDocument
+            {
+                { "_id", ObjectId.GenerateNewId() }, { "Name", "Bob" }, { "Posts", new BsonArray() },
+                { "Tags", new BsonArray { new BsonDocument { { "Label", "t1" } }, new BsonDocument { { "Label", "t2" } }, new BsonDocument { { "Label", "t3" } } } },
+            },
+        ]);
+        using var db = CreateContext(
+            database.MongoDatabase.GetCollection<CustomerWithTwoCollections>(collectionName), [], mode,
+            mb => mb.Entity<CustomerWithTwoCollections>(b => { b.OwnsMany(c => c.Posts); b.OwnsMany(c => c.Tags); }));
+
+        var results = db.Entities.Select(c => new { c, P = c.Posts.Count, T = c.Tags.Count }).OrderBy(r => r.c.Name).ToList();
+
+        Assert.Equal(["2:1", "0:3"], results.Select(r => $"{r.P}:{r.T}").ToArray());
+    }
+
+    [Theory]
+    [MemberData(nameof(AllProviderModes))]
+    public void Owned_collection_with_a_renamed_element_is_counted_from_that_element(MongoQueryProvider mode)
+    {
+        var collectionName = TemporaryDatabaseFixtureBase.CreateCollectionName(
+            nameof(Owned_collection_with_a_renamed_element_is_counted_from_that_element) + mode) + Guid.NewGuid().ToString("N")[..8];
+        database.MongoDatabase.GetCollection<BsonDocument>(collectionName).InsertMany([
+            new BsonDocument
+            {
+                { "_id", ObjectId.GenerateNewId() }, { "Name", "Alice" },
+                { "posts", new BsonArray { new BsonDocument { { "Heading", "a1" } }, new BsonDocument { { "Heading", "a2" } } } },
+            },
+            new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "Name", "Bob" }, { "posts", new BsonArray() } },
+        ]);
+        using var db = CreateContext(
+            database.MongoDatabase.GetCollection<CustomerWithRenamedPosts>(collectionName), [], mode,
+            mb => mb.Entity<CustomerWithRenamedPosts>().OwnsMany(c => c.Posts));
+
+        var results = db.Entities.Select(c => new { c, N = c.Posts.Count }).OrderBy(r => r.c.Name).ToList();
+
+        Assert.Equal([2, 0], results.Select(r => r.N).ToArray());
+    }
+
+    private class Tag
+    {
+        public string Label { get; set; } = "";
+    }
+
+    private class CustomerWithTwoCollections
+    {
+        public ObjectId Id { get; set; }
+        public string Name { get; set; } = "";
+        public List<Post> Posts { get; set; } = [];
+        public List<Tag> Tags { get; set; } = [];
+    }
+
+    private class CustomerWithRenamedPosts
+    {
+        public ObjectId Id { get; set; }
+        public string Name { get; set; } = "";
+
+        [BsonElement("posts")]
+        public List<Post> Posts { get; set; } = [];
     }
 
     // Degenerate `new { c }` (Route == Projection) side by side with bare `Select(c => c)` (Route == WholeEntity), so

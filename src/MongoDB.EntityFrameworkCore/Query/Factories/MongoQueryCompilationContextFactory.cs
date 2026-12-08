@@ -28,7 +28,7 @@ public class MongoQueryCompilationContextFactory : IQueryCompilationContextFacto
     private readonly MongoQueryProvider _queryProvider;
 
     /// <summary>
-    /// Create a <see cref="MongoQueryCompilationContextFactory"/> using the default <see cref="MongoQueryProvider.Native"/> query provider.
+    /// Create a <see cref="MongoQueryCompilationContextFactory"/> using the default <see cref="MongoQueryProvider.DriverLinq"/> query provider.
     /// </summary>
     /// <remarks>
     /// Shipped in v10.0.2; kept for binary/source compatibility. DI picks the two-argument overload, but a subclass
@@ -39,7 +39,7 @@ public class MongoQueryCompilationContextFactory : IQueryCompilationContextFacto
     public MongoQueryCompilationContextFactory(QueryCompilationContextDependencies dependencies)
     {
         Dependencies = dependencies;
-        _queryProvider = MongoQueryProvider.Native;
+        _queryProvider = MongoQueryProvider.DriverLinq;
     }
 
     /// <summary>
@@ -52,7 +52,7 @@ public class MongoQueryCompilationContextFactory : IQueryCompilationContextFacto
         IDbContextOptions dbContextOptions)
     {
         Dependencies = dependencies;
-        _queryProvider = dbContextOptions.FindExtension<MongoOptionsExtension>()?.QueryProvider ?? MongoQueryProvider.Native;
+        _queryProvider = dbContextOptions.FindExtension<MongoOptionsExtension>()?.QueryProvider ?? MongoQueryProvider.DriverLinq;
     }
 
     /// <summary>

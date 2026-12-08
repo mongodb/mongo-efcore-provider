@@ -56,7 +56,7 @@ public class StringTranslationsMongoTest : StringTranslationsTestBase<MongoBasic
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
+BasicTypesEntities.{ "$match" : { "String" : "Seattle" } }
 """);
     }
 #pragma warning restore xUnit1024
@@ -67,7 +67,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^seattle\\z", "options" : "is" } } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$strcasecmp" : ["$String", "seattle"] }, 0] } } }
 """);
     }
 
@@ -77,7 +77,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : ["$String", "Seattle"] } } }
 """);
     }
 
@@ -87,7 +87,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
+BasicTypesEntities.{ "$match" : { "String" : "Seattle" } }
 """);
     }
 
@@ -97,7 +97,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^seattle\\z", "options" : "is" } } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$strcasecmp" : ["$String", "seattle"] }, 0] } } }
 """);
     }
 
@@ -107,7 +107,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : ["$String", "Seattle"] } } }
 """);
     }
 
@@ -117,7 +117,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 7] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^.{7}$", "options" : "s" } } } }
 """);
     }
 
@@ -127,11 +127,11 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^SEATTLE\\z", "options" : "is" } } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^SEATTLE$", "options" : "is" } } } }
 """,
             //
             """
-BasicTypesEntities.{ "$project" : { "String" : "$String", "_id" : 0 } }
+BasicTypesEntities.
 """);
     }
 
@@ -141,11 +141,11 @@ BasicTypesEntities.{ "$project" : { "String" : "$String", "_id" : 0 } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^seattle\\z", "options" : "is" } } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^seattle$", "options" : "is" } } } }
 """,
             //
             """
-BasicTypesEntities.{ "$project" : { "String" : "$String", "_id" : 0 } }
+BasicTypesEntities.
 """);
     }
 
@@ -155,7 +155,7 @@ BasicTypesEntities.{ "$project" : { "String" : "$String", "_id" : 0 } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [{ "$indexOfCP" : ["$String", { "$literal" : "eattl" }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [{ "$indexOfCP" : ["$String", "eattl"] }, -1] } } }
 """);
     }
 
@@ -165,7 +165,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [{ "$indexOfCP" : ["$Strin
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [{ "$indexOfCP" : ["$String", { "$literal" : "e" }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [{ "$indexOfCP" : ["$String", "e"] }, -1] } } }
 """);
     }
 
@@ -175,7 +175,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [{ "$indexOfCP" : ["$Strin
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$indexOfCP" : ["$String", { "$literal" : "" }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "$", "options" : "s" } } } }
 """);
     }
 
@@ -185,7 +185,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$indexOfCP" : ["$Strin
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : [{ "$literal" : "eattl" }, null] }, null] }, "then" : null, "else" : { "$indexOfCP" : ["$String", { "$literal" : "eattl" }] } } }, 1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^.{1}eattl", "options" : "s" } } } }
 """);
     }
 
@@ -195,7 +195,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : [{ "$literal" : "e" }, null] }, null] }, "then" : null, "else" : { "$indexOfCP" : ["$String", { "$literal" : "e" }] } } }, 1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^[^e]{1}e", "options" : "s" } } } }
 """);
     }
 
@@ -205,7 +205,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gt" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 2] } }, { "$expr" : { "$eq" : [{ "$indexOfCP" : ["$String", { "$literal" : "e" }, 2] }, 6] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{3,}$", "options" : "s" } } }, { "String" : { "$regularExpression" : { "pattern" : "^.{2}(?!.{0,3}e).{4}e", "options" : "s" } } }] } }
 """);
     }
 
@@ -215,7 +215,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gt" : [{ "$cond" : {
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gt" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 2] } }, { "$expr" : { "$eq" : [{ "$indexOfCP" : ["$String", { "$literal" : "e" }, 2] }, 6] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{3,}$", "options" : "s" } } }, { "String" : { "$regularExpression" : { "pattern" : "^.{2}[^e]{4}e", "options" : "s" } } }] } }
 """);
     }
 
@@ -225,7 +225,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gt" : [{ "$cond" : {
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gt" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 2] } }, { "$expr" : { "$eq" : [{ "$indexOfCP" : ["$String", { "$literal" : "e" }, 2] }, 6] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{3,}$", "options" : "s" } } }, { "String" : { "$regularExpression" : { "pattern" : "^.{2}(?!.{0,3}e).{4}e", "options" : "s" } } }] } }
 """);
     }
 
@@ -235,7 +235,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gt" : [{ "$cond" : {
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gt" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 2] } }, { "$expr" : { "$eq" : [{ "$indexOfCP" : ["$String", { "$literal" : "e" }, 2] }, 6] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{3,}$", "options" : "s" } } }, { "String" : { "$regularExpression" : { "pattern" : "^.{2}[^e]{4}e", "options" : "s" } } }] } }
 """);
     }
 
@@ -245,7 +245,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gt" : [{ "$cond" : {
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$indexOfCP" : [{ "$toString" : "$Int" }, { "$literal" : "55" }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$indexOfCP" : [{ "$toString" : "$Int" }, "55"] }, 1] } } }
 """);
     }
 
@@ -255,7 +255,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$indexOfCP" : [{ "$toS
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : [{ "$toString" : "$Int" }, null] }, null] }, "then" : null, "else" : { "$indexOfCP" : [{ "$literal" : "12559" }, { "$toString" : "$Int" }] } } }, 1] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$indexOfCP" : ["12559", { "$toString" : "$Int" }] }, 1] } } }
 """);
     }
 
@@ -265,7 +265,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$String", "find" : { "$literal" : "Sea" }, "replacement" : { "$ifNull" : [{ "$literal" : "Rea" }, ""] } } }, { "$literal" : "Reattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$String", "find" : "Sea", "replacement" : "Rea" } }, "Reattle"] } } }
 """);
     }
 
@@ -275,7 +275,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$replaceAll" : { "inpu
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$String", "find" : { "$literal" : "S" }, "replacement" : { "$ifNull" : [{ "$literal" : "R" }, ""] } } }, { "$literal" : "Reattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$String", "find" : "S", "replacement" : "R" } }, "Reattle"] } } }
 """);
     }
 
@@ -285,7 +285,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$replaceAll" : { "inpu
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$ne" : "" } }, { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$String", "find" : "$String", "replacement" : { "$ifNull" : [{ "$literal" : "" }, ""] } } }, { "$literal" : "" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$ne" : "" } }, { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$String", "find" : "$String", "replacement" : "" } }, ""] } }] } }
 """);
     }
 
@@ -295,7 +295,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$ne" : "" } }, { "$e
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$ne" : "" } }, { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$String", "find" : "$String", "replacement" : { "$ifNull" : [{ "$toString" : "$Int" }, ""] } } }, { "$toString" : "$Int" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$ne" : "" } }, { "$expr" : { "$eq" : [{ "$replaceAll" : { "input" : "$String", "find" : "$String", "replacement" : { "$toString" : "$Int" } } }, { "$toString" : "$Int" }] } }] } }
 """);
     }
 
@@ -305,7 +305,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$ne" : "" } }, { "$e
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 3] } }, { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 1, 2] } } }, { "$literal" : "ea" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{3,}$", "options" : "s" } } }, { "$expr" : { "$eq" : [{ "$substrCP" : ["$String", 1, 2] }, "ea"] } }] } }
 """);
     }
 
@@ -315,7 +315,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 0, { "$subtract" : [{ "$strLenCP" : { "$ifNull" : ["$String", ""] } }, 0] }] } } }, { "$literal" : "Seattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$substrCP" : ["$String", 0, { "$strLenCP" : "$String" }] }, "Seattle"] } } }
 """);
     }
 
@@ -325,7 +325,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 1] } }, { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 1, { "$subtract" : [{ "$strLenCP" : { "$ifNull" : ["$String", ""] } }, 1] }] } } }, { "$literal" : "eattle" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{1,}$", "options" : "s" } } }, { "$expr" : { "$eq" : [{ "$substrCP" : ["$String", 1, { "$subtract" : [{ "$strLenCP" : "$String" }, 1] }] }, "eattle"] } }] } }
 """);
     }
 
@@ -335,7 +335,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 2] } }, { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 2, { "$subtract" : [{ "$strLenCP" : { "$ifNull" : ["$String", ""] } }, 2] }] } } }, { "$literal" : "attle" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{2,}$", "options" : "s" } } }, { "$expr" : { "$eq" : [{ "$substrCP" : ["$String", 2, { "$subtract" : [{ "$strLenCP" : "$String" }, 2] }] }, "attle"] } }] } }
 """);
     }
 
@@ -345,7 +345,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 3] } }, { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 0, 3] } } }, { "$literal" : "Sea" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{3,}$", "options" : "s" } } }, { "$expr" : { "$eq" : [{ "$substrCP" : ["$String", 0, 3] }, "Sea"] } }] } }
 """);
     }
 
@@ -355,7 +355,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 2] } }, { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 2, 0] } } }, { "$literal" : "" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{2,}$", "options" : "s" } } }, { "$expr" : { "$eq" : [{ "$substrCP" : ["$String", 2, 0] }, ""] } }] } }
 """);
     }
 
@@ -365,7 +365,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$strLenCP" : "$String" } } }, 5] } }, { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 2, 3] } } }, { "$literal" : "att" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "^.{5,}$", "options" : "s" } } }, { "$expr" : { "$eq" : [{ "$substrCP" : ["$String", 2, 3] }, "att"] } }] } }
 """);
     }
 
@@ -375,7 +375,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "$expr" : { "$gte" : [{ "$cond" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "a", "options" : "s" } } }, { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", { "$indexOfCP" : ["$String", { "$literal" : "a" }] }, 3] } } }, { "$literal" : "att" }] } }] } }
+BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" : { "pattern" : "a", "options" : "s" } } }, { "$expr" : { "$eq" : [{ "$substrCP" : ["$String", { "$indexOfCP" : ["$String", "a"] }, 3] }, "att"] } }] } }
 """);
     }
 
@@ -385,11 +385,11 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$regularExpression" 
 
         AssertMql(
             """
-NullableBasicTypesEntities.{ "$match" : { "$or" : [{ "String" : { "$eq" : null } }, { "String" : { "$eq" : "" } }] } }
+NullableBasicTypesEntities.{ "$match" : { "String" : { "$in" : [null, ""] } } }
 """,
             //
             """
-NullableBasicTypesEntities.{ "$project" : { "_v" : { "$or" : [{ "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, { "$eq" : ["$String", { "$literal" : "" }] }] }, "_id" : 0 } }
+NullableBasicTypesEntities.{ "$project" : { "_v" : { "$in" : ["$String", [null, ""]] }, "_id" : 0 } }
 """);
     }
 
@@ -399,11 +399,11 @@ NullableBasicTypesEntities.{ "$project" : { "_v" : { "$or" : [{ "$eq" : [{ "$ifN
 
         AssertMql(
             """
-NullableBasicTypesEntities.{ "$match" : { "$and" : [{ "String" : { "$ne" : null } }, { "String" : { "$ne" : "" } }] } }
+NullableBasicTypesEntities.{ "$match" : { "String" : { "$nin" : [null, ""] } } }
 """,
             //
             """
-NullableBasicTypesEntities.{ "$project" : { "_v" : { "$and" : [{ "$ne" : [{ "$ifNull" : ["$String", null] }, null] }, { "$ne" : ["$String", { "$literal" : "" }] }] }, "_id" : 0 } }
+NullableBasicTypesEntities.{ "$project" : { "_v" : { "$not" : { "$in" : ["$String", [null, ""]] } }, "_id" : 0 } }
 """);
     }
 
@@ -413,7 +413,7 @@ NullableBasicTypesEntities.{ "$project" : { "_v" : { "$and" : [{ "$ne" : [{ "$if
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$or" : [{ "String" : { "$eq" : null } }, { "$expr" : { "$eq" : [{ "$trim" : { "input" : "$String", "chars" : "\t\n\u000b\f\r \u0085             \u2028\u2029  　" } }, { "$literal" : "" }] } }] } }
+BasicTypesEntities.{ "$match" : { "String" : { "$in" : [null, { "$regularExpression" : { "pattern" : "^\\s*$", "options" : "" } }] } } }
 """);
     }
 
@@ -469,6 +469,15 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$indexOfCP" : ["$Strin
 
     public override async Task StartsWith_with_StringComparison_Ordinal()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: StringComparison values are not translated EF-243
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.StartsWith_with_StringComparison_Ordinal());
+            return;
+        }
+#endif
+
         await base.StartsWith_with_StringComparison_Ordinal();
 
         AssertMql(
@@ -479,6 +488,15 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
     public override async Task StartsWith_with_StringComparison_OrdinalIgnoreCase()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: StringComparison values are not translated EF-243
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.StartsWith_with_StringComparison_OrdinalIgnoreCase());
+            return;
+        }
+#endif
+
         await base.StartsWith_with_StringComparison_OrdinalIgnoreCase();
 
         AssertMql(
@@ -499,7 +517,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "le\\z", "options" : "s" } } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "le\\z", "options" : "" } } } }
 """);
     }
 
@@ -509,7 +527,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "e\\z", "options" : "s" } } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "e\\z", "options" : "" } } } }
 """);
     }
 
@@ -519,7 +537,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "le\\z", "options" : "s" } } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "le\\z", "options" : "" } } } }
 """);
     }
 
@@ -529,7 +547,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "e\\z", "options" : "s" } } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "e\\z", "options" : "" } } } }
 """);
     }
 
@@ -549,7 +567,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$let" : { "vars" : { "start" : { 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "le\\z", "options" : "s" } } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "le\\z", "options" : "" } } } }
 """);
     }
 
@@ -559,7 +577,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "LE\\z", "options" : "is" } } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "LE\\z", "options" : "i" } } } }
 """);
     }
 
@@ -611,12 +629,21 @@ BasicTypesEntities.{ "$match" : { "String" : { "$not" : { "$regularExpression" :
 """,
             //
             """
-BasicTypesEntities.{ "$project" : { "_v" : { "$not" : [{ "$regexMatch" : { "input" : "$String", "regex" : { "$regularExpression" : { "pattern" : "eattle", "options" : "s" } } } }] }, "_id" : 0 } }
+BasicTypesEntities.{ "$project" : { "_v" : { "$not" : { "$gte" : [{ "$indexOfCP" : ["$String", "eattle"] }, 0] } }, "_id" : 0 } }
 """);
     }
 
     public override async Task Contains_with_StringComparison_Ordinal()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: StringComparison values are not translated EF-243
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Contains_with_StringComparison_Ordinal());
+            return;
+        }
+#endif
+
         await base.Contains_with_StringComparison_Ordinal();
 
         AssertMql(
@@ -627,6 +654,15 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
     public override async Task Contains_with_StringComparison_OrdinalIgnoreCase()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: StringComparison values are not translated EF-243
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Contains_with_StringComparison_OrdinalIgnoreCase());
+            return;
+        }
+#endif
+
         await base.Contains_with_StringComparison_OrdinalIgnoreCase();
 
         AssertMql(
@@ -661,6 +697,15 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
     public override async Task TrimStart_without_arguments()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: String.Trim overloads are not translated EF-241
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimStart_without_arguments());
+            return;
+        }
+#endif
+
         await base.TrimStart_without_arguments();
 
         AssertMql(
@@ -671,6 +716,15 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$ltrim" : { "input" : 
 
     public override async Task TrimStart_with_char_argument()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: String.Trim overloads are not translated EF-241
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimStart_with_char_argument());
+            return;
+        }
+#endif
+
         await base.TrimStart_with_char_argument();
 
         AssertMql(
@@ -685,12 +739,21 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$ltrim" : { "input" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$ltrim" : { "input" : "$String", "chars" : { "$literal" : "Se" } } }, { "$literal" : "attle" }] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^[Se]*(?![Se])attle$", "options" : "s" } } } }
 """);
     }
 
     public override async Task TrimEnd_without_arguments()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: String.Trim overloads are not translated EF-241
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimEnd_without_arguments());
+            return;
+        }
+#endif
+
         await base.TrimEnd_without_arguments();
 
         AssertMql(
@@ -701,6 +764,15 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$rtrim" : { "input" : 
 
     public override async Task TrimEnd_with_char_argument()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: String.Trim overloads are not translated EF-241
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.TrimEnd_with_char_argument());
+            return;
+        }
+#endif
+
         await base.TrimEnd_with_char_argument();
 
         AssertMql(
@@ -715,7 +787,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$rtrim" : { "input" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$rtrim" : { "input" : "$String", "chars" : { "$literal" : "le" } } }, { "$literal" : "Seatt" }] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^Seatt(?<![le])[le]*$", "options" : "s" } } } }
 """);
     }
 
@@ -725,12 +797,21 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$rtrim" : { "input" : 
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$trim" : { "input" : "$String", "chars" : "\t\n\u000b\f\r \u0085             \u2028\u2029  　" } }, { "$literal" : "Boston" }] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^(?:\\s*(?!\\s)|(?=\\s*$))Boston(?<!\\s)\\s*$", "options" : "s" } } } }
 """);
     }
 
     public override async Task Trim_with_char_argument_in_predicate()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: String.Trim overloads are not translated EF-241
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Trim_with_char_argument_in_predicate());
+            return;
+        }
+#endif
+
         await base.Trim_with_char_argument_in_predicate();
 
         AssertMql(
@@ -745,7 +826,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$trim" : { "input" : "
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$trim" : { "input" : "$String", "chars" : { "$literal" : "Se" } } }, { "$literal" : "attl" }] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern" : "^(?:[Se]*(?![Se])|(?=[Se]*$))attl(?<![Se])[Se]*$", "options" : "s" } } } }
 """);
     }
 
@@ -755,7 +836,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$trim" : { "input" : "
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
+BasicTypesEntities.{ "$match" : { "String" : "Seattle" } }
 """,
             //
             """
@@ -815,31 +896,31 @@ BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "_id" : { "$eq" : 1 } } }, { "$limit" : 2 }
+BasicTypesEntities.{ "$match" : { "_id" : 1 } }, { "$limit" : 2 }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$gt" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$lt" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$lt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$lte" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$lt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$lte" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }
 """);
     }
 
@@ -849,15 +930,15 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : [{ "$ifNull" :
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "_id" : { "$type" : -1 } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : ["$String", "Seattle"] }, 42] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "_id" : { "$type" : -1 } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : ["$String", "Seattle"] }, 42] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [42, { "$cmp" : ["$String", "Seattle"] }] } } }
 """);
     }
 
@@ -867,27 +948,27 @@ BasicTypesEntities.{ "$match" : { } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : ["$String", { "$concat" : [{ "$literal" : "M" }, { "$ifNull" : ["$String", ""] }] }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : ["$String", { "$concat" : ["M", "$String"] }] }, 0] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 0, 0] } } }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [0, { "$cmp" : ["$String", { "$substrCP" : ["$String", 0, 0] }] }] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$replaceAll" : { "input" : { "$literal" : "Seattle" }, "find" : { "$literal" : "Sea" }, "replacement" : { "$ifNull" : ["$String", ""] } } }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : ["$String", { "$replaceAll" : { "input" : "Seattle", "find" : "Sea", "replacement" : "$String" } }] }, 0] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$lte" : [{ "$cmp" : ["$String", { "$concat" : [{ "$literal" : "M" }, { "$ifNull" : ["$String", ""] }] }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$gte" : [0, { "$cmp" : ["$String", { "$concat" : ["M", "$String"] }] }] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 0, 0] } } }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [1, { "$cmp" : ["$String", { "$substrCP" : ["$String", 0, 0] }] }] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$replaceAll" : { "input" : { "$literal" : "Seattle" }, "find" : { "$literal" : "Sea" }, "replacement" : { "$ifNull" : ["$String", ""] } } }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : ["$String", { "$replaceAll" : { "input" : "Seattle", "find" : "Sea", "replacement" : "$String" } }] }, -1] } } }
 """);
     }
 
@@ -897,7 +978,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" :
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle", "$lt" : "Toronto" } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }, { "$match" : { "String" : { "$lt" : "Toronto" } } }
 """);
     }
 
@@ -907,7 +988,7 @@ BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle", "$lt" : "Toro
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$eq" : "Seattle" } } }
+BasicTypesEntities.{ "$match" : { "String" : "Seattle" } }
 """,
             //
             """
@@ -967,31 +1048,31 @@ BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "_id" : { "$eq" : 1 } } }, { "$limit" : 2 }
+BasicTypesEntities.{ "$match" : { "_id" : 1 } }, { "$limit" : 2 }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$gt" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$lt" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$lt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$lte" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$lt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$lte" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$literal" : "Seattle" }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }
 """);
     }
 
@@ -1001,15 +1082,15 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : [{ "$ifNull" :
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "_id" : { "$type" : -1 } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : ["$String", "Seattle"] }, 42] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "_id" : { "$type" : -1 } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : ["$String", "Seattle"] }, 42] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [42, { "$cmp" : ["$String", "Seattle"] }] } } }
 """);
     }
 
@@ -1019,27 +1100,27 @@ BasicTypesEntities.{ "$match" : { } }
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : ["$String", { "$concat" : [{ "$literal" : "M" }, { "$ifNull" : ["$String", ""] }] }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : ["$String", { "$concat" : ["M", "$String"] }] }, 0] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 0, 0] } } }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$ne" : [0, { "$cmp" : ["$String", { "$substrCP" : ["$String", 0, 0] }] }] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$replaceAll" : { "input" : { "$literal" : "Seattle" }, "find" : { "$literal" : "Sea" }, "replacement" : { "$ifNull" : ["$String", ""] } } }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$gt" : [{ "$cmp" : ["$String", { "$replaceAll" : { "input" : "Seattle", "find" : "Sea", "replacement" : "$String" } }] }, 0] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$lte" : [{ "$cmp" : ["$String", { "$concat" : [{ "$literal" : "M" }, { "$ifNull" : ["$String", ""] }] }] }, 0] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$gte" : [0, { "$cmp" : ["$String", { "$concat" : ["M", "$String"] }] }] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$cond" : { "if" : { "$eq" : [{ "$ifNull" : ["$String", null] }, null] }, "then" : null, "else" : { "$substrCP" : ["$String", 0, 0] } } }] }, 1] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [1, { "$cmp" : ["$String", { "$substrCP" : ["$String", 0, 0] }] }] } } }
 """,
             //
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" : ["$String", null] }, { "$replaceAll" : { "input" : { "$literal" : "Seattle" }, "find" : { "$literal" : "Sea" }, "replacement" : { "$ifNull" : ["$String", ""] } } }] }, -1] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : ["$String", { "$replaceAll" : { "input" : "Seattle", "find" : "Sea", "replacement" : "$String" } }] }, -1] } } }
 """);
     }
 
@@ -1049,7 +1130,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cmp" : [{ "$ifNull" :
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle", "$lt" : "Toronto" } } }
+BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle" } } }, { "$match" : { "String" : { "$lt" : "Toronto" } } }
 """);
     }
 
@@ -1071,6 +1152,15 @@ BasicTypesEntities.{ "$match" : { "String" : { "$gte" : "Seattle", "$lt" : "Toro
 
     public override async Task Join_non_aggregate()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: String.Join is not translated EF-245
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Join_non_aggregate());
+            return;
+        }
+#endif
+
         await base.Join_non_aggregate();
 
         AssertMql(
@@ -1085,7 +1175,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : ["$String", ""] }, { "$literal" : "Boston" }] }, { "$literal" : "SeattleBoston" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["$String", "Boston"] }, "SeattleBoston"] } } }
 """);
     }
 
@@ -1099,7 +1189,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : ["$String", ""] }, { "$ifNull" : [{ "$toString" : { "$literal" : 10 } }, ""] }] }, { "$literal" : "Seattle10" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["$String", "10"] }, "Seattle10"] } } }
 """);
     }
 
@@ -1109,7 +1199,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$toString" : { "$literal" : 10 } }, ""] }, { "$ifNull" : ["$String", ""] }] }, { "$literal" : "10Seattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["10", "$String"] }, "10Seattle"] } } }
 """);
     }
 
@@ -1119,7 +1209,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$toString" : { "$literal" : 30 } }, ""] }, { "$ifNull" : ["$String", ""] }, { "$ifNull" : [{ "$toString" : { "$literal" : 21 } }, ""] }, { "$toString" : 42 }] }, { "$literal" : "30Seattle2142" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["30", "$String", "21", "42"] }, "30Seattle2142"] } } }
 """);
     }
 
@@ -1129,7 +1219,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$toString" : "$Int" }, ""] }, { "$ifNull" : ["$String", ""] }] }, { "$literal" : "8Seattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$toString" : "$Int" }, "$String"] }, "8Seattle"] } } }
 """);
     }
 
@@ -1139,7 +1229,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$literal" : "A" }, ""] }, { "$ifNull" : ["$String", ""] }] }, { "$literal" : "ASeattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "$String"] }, "ASeattle"] } } }
 """);
     }
 
@@ -1149,7 +1239,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$literal" : "A" }, ""] }, { "$ifNull" : ["$String", ""] }] }, { "$literal" : "ASeattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "$String"] }, "ASeattle"] } } }
 """);
     }
 
@@ -1159,7 +1249,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$literal" : "A" }, ""] }, { "$ifNull" : [{ "$literal" : "B" }, ""] }, { "$ifNull" : ["$String", ""] }] }, { "$literal" : "ABSeattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "B", "$String"] }, "ABSeattle"] } } }
 """);
     }
 
@@ -1169,12 +1259,21 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull
 
         AssertMql(
             """
-BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : [{ "$ifNull" : [{ "$literal" : "A" }, ""] }, { "$ifNull" : [{ "$literal" : "B" }, ""] }, { "$ifNull" : [{ "$literal" : "C" }, ""] }, { "$ifNull" : ["$String", ""] }] }, { "$literal" : "ABCSeattle" }] } } }
+BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "B", "C", "$String"] }, "ABCSeattle"] } } }
 """);
     }
 
     public override async Task FirstOrDefault()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: String.FirstOrDefault and String.LastOrDefault are not translated EF-248
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.FirstOrDefault(), "must implement IBsonArraySerializer");
+            return;
+        }
+#endif
+
         await base.FirstOrDefault();
 
         AssertMql(
@@ -1185,6 +1284,15 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$
 
     public override async Task LastOrDefault()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: String.FirstOrDefault and String.LastOrDefault are not translated EF-248
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.LastOrDefault(), "must implement IBsonArraySerializer");
+            return;
+        }
+#endif
+
         await base.LastOrDefault();
 
         AssertMql(
@@ -1205,6 +1313,15 @@ BasicTypesEntities.{ "$match" : { "String" : { "$regularExpression" : { "pattern
 
     public override async Task Regex_IsMatch_constant_input()
     {
+#if EF10 || EF11
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: Regex.IsMatch with a constant input is not translated EF-502
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Regex_IsMatch_constant_input());
+            return;
+        }
+#endif
+
         await base.Regex_IsMatch_constant_input();
 
         AssertMql(

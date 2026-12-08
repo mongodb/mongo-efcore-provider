@@ -9,8 +9,9 @@ adjacent-areas: [Storage, Metadata, Serializers, "C# driver LINQ v3"]
 
 Translates `IQueryable<T>` into aggregation pipelines via two paths, chosen at compile time by `MongoQueryProvider`:
 
-- **Native (default):** the provider builds the `BsonDocument[]` pipeline from its own query tree.
-- **Driver-LINQ (fallback):** anything not representable natively goes to the driver's LINQ v3 provider.
+- **Driver-LINQ (default):** the query goes to the driver's LINQ v3 provider (`MongoQueryProvider.DriverLinq`).
+- **Native (opt-in):** `MongoQueryProvider.Native` builds the `BsonDocument[]` pipeline from the provider's own query
+  tree; anything not representable natively falls back to the driver's LINQ v3 provider.
   `MongoQueryProvider.NativeOnly` throws at compile time instead of falling back.
 
 Which path a query takes, the exact MQL, and the exception type for an unsupported shape are not contract.

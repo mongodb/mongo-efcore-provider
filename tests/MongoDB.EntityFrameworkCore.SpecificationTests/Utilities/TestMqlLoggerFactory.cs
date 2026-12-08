@@ -29,6 +29,19 @@ public class TestMqlLoggerFactory : ListLoggerFactory
     private static readonly string Eol = Environment.NewLine;
     private static readonly ConcurrentDictionary<string, QueryBaselineRewritingFileInfo> QueryBaselineRewritingFileInfos = new();
 
+    // The rewriter parses the source to find the AssertMql call; without the build's EF symbol an AssertMql inside an
+    // `#if EF9` arm is disabled text, and is never found.
+    private static readonly string[] RewriteParseSymbols =
+#if EF8
+        ["EF8"];
+#elif EF9
+        ["EF9"];
+#elif EF10
+        ["EF10"];
+#else
+        ["EF11"];
+#endif
+
     public TestMqlLoggerFactory()
         : this(_ => true)
     {
@@ -161,7 +174,8 @@ public class TestMqlLoggerFactory : ListLoggerFactory
                     using (var stream = File.OpenRead(fileName))
                     using (var bufferedStream = new BufferedStream(stream))
                     {
-                        syntaxTree = CSharpSyntaxTree.ParseText(SourceText.From(bufferedStream));
+                        syntaxTree = CSharpSyntaxTree.ParseText(
+                            SourceText.From(bufferedStream), new CSharpParseOptions(preprocessorSymbols: RewriteParseSymbols));
                     }
 
                     // Read through the source file, copying contents to a temp file (with the baseline change)

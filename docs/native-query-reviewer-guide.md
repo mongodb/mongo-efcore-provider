@@ -74,7 +74,7 @@ Where compatibility with established behavior matters more than purity, the code
 - **Whether a query is native is only known at the end.** Any later operator can decline. So every operator both records itself into the native IR *and* leaves the EF-shaped query and captured chain intact for the fallback.
 - **Correctness failures are silent.** The server accepts an almost-right pipeline. Hence the "stage locally, commit only after every gate passes" rule, the structural-classification rules and the exhaustive-dispatch tests (section 9).
 - **Three EF versions ship in parallel** (EF8, EF9, EF10, via `#if EF8 || EF9` / `#if !EF8`). EF's own rewrites differ across versions in places, for example the GroupJoin composite-key guard and the LeftJoin shim.
-- **Native is not a break.** Native becoming the default is explicitly *not* a break: results are unchanged, unsupported shapes fall back, and `UseQueryProvider(MongoQueryProvider.DriverLinq)` restores the old path (`AGENTS.md`, "Versioning").
+- **Native is opt-in.** The default is `DriverLinq`, the released behavior, so the native translator is not on the default path and selecting it with `UseQueryProvider(MongoQueryProvider.Native)` is not a break (`AGENTS.md`, "Versioning"). Making native the default again would be a major change to a significant default.
 
 ### 2.3 Design principles you will see everywhere
 
@@ -155,9 +155,9 @@ Other work must be done on each query execution:
 
 | **Mode** | **Behavior** |
 |---|---|
-| `Native` (default) | Native when representable, driver fallback otherwise. |
+| `Native` | Native when representable, driver fallback otherwise. Opt-in. |
 | `NativeOnly` | Throws `NativeTranslationNotSupportedException` at compile time instead of falling back. This is the **only reliable signal that a query went native**, because the MQL often matches the fallback's. |
-| `DriverLinq` | Skips native entirely. Explicit opt-in, and restores pre-branch behavior. |
+| `DriverLinq` (default) | Skips native entirely. This is the released behavior. |
 
 The gate `ClassifyNativeDisposition` (in MSQCEV) is a pure function of `(Route, IsFallbackWrongData, hasUnboundVectorSearch, mode)`:
 

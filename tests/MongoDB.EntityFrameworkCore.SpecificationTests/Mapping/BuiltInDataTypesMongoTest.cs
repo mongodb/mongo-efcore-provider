@@ -36,7 +36,10 @@ public class BuiltInDataTypesMongoTest(BuiltInDataTypesMongoTest.BuiltInDataType
         => base.Can_read_back_bool_mapped_as_int_through_navigation();
 
     public override Task Can_read_back_mapped_enum_from_collection_first_or_default()
-        => base.Can_read_back_mapped_enum_from_collection_first_or_default();
+        => TestQueryProvider.IsDriverLinq
+            // Fails: Cross-document navigation access issue EF-216
+            ? AssertCrossDbSetGuard(() => base.Can_read_back_mapped_enum_from_collection_first_or_default())
+            : base.Can_read_back_mapped_enum_from_collection_first_or_default();
 
     // Fails: Call ToString on DateTimeOffset EF-217
     [ConditionalFact (Skip = "Failing sometimes on latest server.")]
@@ -55,7 +58,18 @@ public class BuiltInDataTypesMongoTest(BuiltInDataTypesMongoTest.BuiltInDataType
         => base.Can_read_back_bool_mapped_as_int_through_navigation();
 
     public override void Can_read_back_mapped_enum_from_collection_first_or_default()
-        => base.Can_read_back_mapped_enum_from_collection_first_or_default();
+    {
+        if (TestQueryProvider.IsDriverLinq)
+        {
+            // Fails: Cross-document navigation access issue EF-216
+            AssertCrossDbSetGuard(
+                Assert.Throws<InvalidOperationException>(() => base.Can_read_back_mapped_enum_from_collection_first_or_default()).Message);
+        }
+        else
+        {
+            base.Can_read_back_mapped_enum_from_collection_first_or_default();
+        }
+    }
 
     // Fails: Call ToString on DateTimeOffset EF-217
     [ConditionalFact (Skip = "Failing sometimes on latest server.")]
@@ -67,6 +81,17 @@ public class BuiltInDataTypesMongoTest(BuiltInDataTypesMongoTest.BuiltInDataType
     public override void Optional_datetime_reading_null_from_database()
         => base.Optional_datetime_reading_null_from_database();
     #endif
+
+    private static async Task AssertCrossDbSetGuard(Func<Task> query)
+        => AssertCrossDbSetGuard((await Assert.ThrowsAsync<InvalidOperationException>(query)).Message);
+
+    // The guard must fire for the Animal -> AnimalIdentification navigation this test reads, not for an unrelated cross-DbSet query.
+    private static void AssertCrossDbSetGuard(string message)
+    {
+        Assert.Contains("Unsupported cross-DbSet query", message);
+        Assert.Contains("+Animal'", message);
+        Assert.Contains("+AnimalIdentification'", message);
+    }
 
     private static void AssertTranslationFailed(Action query)
         => Assert.Contains(

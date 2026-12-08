@@ -18,10 +18,10 @@ namespace MongoDB.EntityFrameworkCore.Infrastructure;
 /// <summary>Selects how the provider translates LINQ queries to MongoDB.</summary>
 public enum MongoQueryProvider
 {
-    /// <summary>Native translation when representable; driver-LINQ fallback otherwise. (Default.)</summary>
+    /// <summary>Native translation when representable; driver-LINQ fallback otherwise.</summary>
     Native,
 
-    /// <summary>Always use the driver's LINQ provider.</summary>
+    /// <summary>Always use the driver's LINQ provider. (Default.)</summary>
     DriverLinq,
 
     /// <summary>Native translation only; throw at compile time on an un-representable query (diagnostic).</summary>

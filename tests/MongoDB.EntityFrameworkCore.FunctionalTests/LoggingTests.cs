@@ -19,6 +19,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.Diagnostics;
 using MongoDB.EntityFrameworkCore.FunctionalTests.Entities.Guides;
+using MongoDB.EntityFrameworkCore.FunctionalTests.Utilities;
 
 namespace MongoDB.EntityFrameworkCore.FunctionalTests;
 
@@ -80,9 +81,11 @@ public class LoggingTests(SampleGuidesFixture fixture, ITestOutputHelper testOut
 
         Assert.NotNull(item);
         Assert.Contains(logs, l => l.Contains("Executed MQL query"));
-        Assert.Contains(logs, l =>
-            l.Contains(_dbName + ".moons.aggregate([{ \"$match\" : { \"yearOfDiscovery\" : { \"$eq\" : 1949, \"$ne\" : 1202 } } }, " +
-                       "{ \"$limit\" : 2 }]"));
+        var expected = TestQueryProvider.IsDriverLinq
+            ? ".moons.aggregate([{ \"$match\" : { \"$and\" : [{ \"yearOfDiscovery\" : 1949 }, { \"yearOfDiscovery\" : { \"$ne\" : 1202 } }] } }, "
+              + "{ \"$limit\" : 2 }]"
+            : ".moons.aggregate([{ \"$match\" : { \"yearOfDiscovery\" : { \"$eq\" : 1949, \"$ne\" : 1202 } } }, { \"$limit\" : 2 }]";
+        Assert.Contains(logs, l => l.Contains(_dbName + expected));
     }
 
     [Fact]
@@ -192,7 +195,7 @@ public class LoggingTests(SampleGuidesFixture fixture, ITestOutputHelper testOut
         var message = spyLogger.GetLogMessageByEventId(MongoEventId.ExecutedMqlQuery);
         Assert.Contains("Executed MQL query", message);
         Assert.Contains(
-            _dbName + ".moons.aggregate([{ \"$match\" : { \"yearOfDiscovery\" : { \"$eq\" : 1949 } } }, { \"$limit\" : 2 }])",
+            _dbName + ".moons.aggregate([{ \"$match\" : { \"yearOfDiscovery\" : " + Eq1949 + " } }, { \"$limit\" : 2 }])",
             message);
     }
 
@@ -259,7 +262,7 @@ public class LoggingTests(SampleGuidesFixture fixture, ITestOutputHelper testOut
 
         var message = spyLogger.GetLogMessageByEventId(MongoEventId.ExecutedMqlQuery);
         Assert.Contains("Executed MQL query", message);
-        Assert.Contains("na.moons.aggregate([{ \"$match\" : { \"yearOfDiscovery\" : { \"$eq\" : 1949 } } }, { \"$limit\" : 2 }])",
+        Assert.Contains("na.moons.aggregate([{ \"$match\" : { \"yearOfDiscovery\" : " + Eq1949 + " } }, { \"$limit\" : 2 }])",
             message);
     }
 
@@ -275,7 +278,7 @@ public class LoggingTests(SampleGuidesFixture fixture, ITestOutputHelper testOut
 
         var message = spyLogger.GetLogMessageByEventId(MongoEventId.ExecutedMqlQuery);
         Assert.Contains("Executed MQL query", message);
-        Assert.Contains("na.moons.aggregate([{ \"$match\" : { \"yearOfDiscovery\" : { \"$eq\" : 1949 } } }])",
+        Assert.Contains("na.moons.aggregate([{ \"$match\" : { \"yearOfDiscovery\" : " + Eq1949 + " } }])",
             message);
     }
 
@@ -514,4 +517,7 @@ public class LoggingTests(SampleGuidesFixture fixture, ITestOutputHelper testOut
     // sequence like "1901" can appear there regardless of what the query logs.
     private static IEnumerable<string> ExcludingContextInitialized(List<string> logs)
         => logs.Where(l => !l.Contains("CoreEventId.ContextInitialized"));
+
+    // The native translator renders an equality as { "$eq" : v }; the driver's LINQ provider as the bare value.
+    private static string Eq1949 => TestQueryProvider.IsDriverLinq ? "1949" : "{ \"$eq\" : 1949 }";
 }

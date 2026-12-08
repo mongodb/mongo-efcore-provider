@@ -22,11 +22,11 @@ namespace MongoDB.EntityFrameworkCore.FunctionalTests.Query;
 public class TestQueryProviderResolveTests
 {
     [Fact]
-    public void Unset_resolves_to_Native()
+    public void Unset_resolves_to_DriverLinq()
     {
-        Assert.Equal(MongoQueryProvider.Native, TestQueryProvider.Resolve(null, null));
-        Assert.Equal(MongoQueryProvider.Native, TestQueryProvider.Resolve("", "  "));
-        Assert.Equal(MongoQueryProvider.Native, TestQueryProvider.Resolve("0", null));
+        Assert.Equal(MongoQueryProvider.DriverLinq, TestQueryProvider.Resolve(null, null));
+        Assert.Equal(MongoQueryProvider.DriverLinq, TestQueryProvider.Resolve("", "  "));
+        Assert.Equal(MongoQueryProvider.DriverLinq, TestQueryProvider.Resolve("0", null));
     }
 
     [Theory]

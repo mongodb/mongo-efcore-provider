@@ -14,7 +14,9 @@
  */
 
 using System;
+using System.Linq;
 using System.Threading.Tasks;
+using MongoDB.Driver;
 using MongoDB.Driver.Linq;
 using MongoDB.EntityFrameworkCore.Query.NativeTranslation;
 using Xunit;
@@ -36,6 +38,14 @@ internal static class MongoSpecTestHelpers
     /// </summary>
     internal static bool IsNativeOnly
         => FunctionalTests.Utilities.TestQueryProvider.IsNativeOnly;
+
+    /// <summary>
+    /// True when the spec contexts run under <c>MongoQueryProvider.DriverLinq</c>, the default unless
+    /// <c>MONGODB_EF_QUERY_PROVIDER</c> selects a native mode. Tests the driver's LINQ provider cannot translate assert
+    /// that failure here, and keep their native expectation for the native modes.
+    /// </summary>
+    internal static bool IsDriverLinq
+        => FunctionalTests.Utilities.TestQueryProvider.IsDriverLinq;
 
     /// <summary>
     /// True for the exceptions a not-yet-translatable query legitimately throws: the native translator's
@@ -84,6 +94,68 @@ internal static class MongoSpecTestHelpers
 
         throw new XunitException(
             $"Expected a translation failure but the query threw {exception.GetType()}: {exception.Message}");
+    }
+
+    /// <summary>
+    /// Asserts that <paramref name="query"/> fails under <see cref="IsDriverLinq"/>, where the driver's LINQ provider cannot run it.
+    /// Like <see cref="AssertNativeTranslationFailedAsync"/>, only a translation failure (see <see cref="IsTranslationFailure"/>) is
+    /// accepted, plus any of <paramref name="additionalAcceptedTypes"/> for the runtime failure a test's gap genuinely produces (e.g.
+    /// <see cref="FormatException"/> for a failed deserialization). An unrelated provider bug such as a
+    /// <see cref="NullReferenceException"/>, or a test assertion failure from a query that ran and returned the wrong rows, still fails
+    /// the test.
+    /// </summary>
+    internal static async Task AssertDriverLinqFailsAsync(Func<Task> query, params Type[] additionalAcceptedTypes)
+    {
+        var exception = await ExpectDriverLinqFailureAsync(query);
+        if (IsTranslationFailure(exception) || additionalAcceptedTypes.Any(t => t.IsInstanceOfType(exception)))
+        {
+            return;
+        }
+
+        throw new XunitException(
+            $"Expected a translation failure but the query threw {exception.GetType()}: {exception.Message}", exception);
+    }
+
+    /// <summary>
+    /// As <see cref="AssertDriverLinqFailsAsync(Func{Task}, Type[])"/>, for a gap that surfaces as a failure whose type is too generic
+    /// to pin (e.g. <see cref="InvalidOperationException"/>): any exception whose message contains
+    /// <paramref name="expectedMessage"/> is accepted.
+    /// </summary>
+    internal static async Task AssertDriverLinqFailsAsync(Func<Task> query, string expectedMessage)
+    {
+        var exception = await ExpectDriverLinqFailureAsync(query);
+        if (IsTranslationFailure(exception) || exception.Message.Contains(expectedMessage, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new XunitException(
+            $"Expected a failure containing '{expectedMessage}' but the query threw {exception.GetType()}: {exception.Message}", exception);
+    }
+
+    private static async Task<Exception> ExpectDriverLinqFailureAsync(Func<Task> query)
+    {
+        var exception = await Record.ExceptionAsync(query);
+        if (exception is null)
+        {
+            throw new XunitException("Expected the driver's LINQ provider to fail this query, but it ran.");
+        }
+
+        if (exception is XunitException)
+        {
+            throw new XunitException(
+                $"Expected a translation or runtime failure but the query failed an assertion: {exception.Message}", exception);
+        }
+
+        // A dead or unreachable server is not the driver failing to translate the query, and must not turn the test green.
+        if (exception is TimeoutException or OperationCanceledException or MongoConnectionException or System.Net.Sockets.SocketException)
+        {
+            throw new XunitException(
+                $"Expected a translation or runtime failure but the server was unreachable: {exception.GetType()}: {exception.Message}",
+                exception);
+        }
+
+        return exception;
     }
 
     /// <summary>

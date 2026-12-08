@@ -295,7 +295,10 @@ public class Ef479LazyBatchMaterializationTests(TemporaryDatabaseFixture databas
             new BsonDocument { { "_id", 2 }, { "Value", malformedMiddle ? new BsonString("not an int") : 2 } },
             new BsonDocument { { "_id", 3 }, { "Value", malformedLast ? new BsonString("not an int") : 3 } }
         ]);
-        return SingleEntityDbContext.Create(collection);
+        // These tests pin the native path's streaming materialization, so they do not follow the default query provider.
+        return SingleEntityDbContext.Create(
+            collection,
+            optionsBuilderAction: o => new MongoDbContextOptionsBuilder(o).UseQueryProvider(MongoQueryProvider.Native));
     }
 
     private Ef479Context Seed(MongoQueryProvider mode, [CallerMemberName] string? name = null)
