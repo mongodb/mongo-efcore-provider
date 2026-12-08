@@ -53,6 +53,9 @@ public sealed class BsonSerializerFactory
 
     private readonly ConcurrentDictionary<IReadOnlyEntityType, IBsonSerializer> _entitySerializersCache = new();
 
+    private readonly ConcurrentDictionary<(IReadOnlyProperty? Property, IReadOnlyProperty? NamedProperty), IBsonSerializer>
+        _dateTimeSerializersCache = new();
+
     private readonly Func<bool> _allowNonUtcDateTimes;
 
     /// <summary>
@@ -255,10 +258,13 @@ public sealed class BsonSerializerFactory
             return driverSerializer;
         }
 
-        var named = property ?? namedProperty;
-        var propertyName = named == null ? null : UtcDateTimeSerializer.GetPropertyName(named);
-        return new UtcDateTimeSerializer(
-            driverSerializer, allowLocal: property?.GetDateTimeKind() == DateTimeKind.Local, propertyName);
+        // The update pipeline asks for a serializer per property of every entity it writes, so the serializer is cached and
+        // the name for the error message is only formatted when a value is rejected.
+        return _dateTimeSerializersCache.GetOrAdd(
+            (property, namedProperty),
+            static (key, driver) => new UtcDateTimeSerializer(
+                driver, allowLocal: key.Property?.GetDateTimeKind() == DateTimeKind.Local, key.Property ?? key.NamedProperty),
+            driverSerializer);
     }
 
     private IBsonSerializer GetNullableSerializer(Type elementType, IReadOnlyProperty? property, IReadOnlyProperty? namedProperty)

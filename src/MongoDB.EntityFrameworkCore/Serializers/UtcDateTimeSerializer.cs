@@ -40,6 +40,7 @@ internal sealed class UtcDateTimeSerializer
     private readonly DateTimeSerializer _inner;
     private readonly bool _allowLocal;
     private readonly string? _propertyName;
+    private readonly IReadOnlyPropertyBase? _property;
 
     /// <param name="inner">The driver serializer that does the reading and writing.</param>
     /// <param name="allowLocal">
@@ -56,6 +57,27 @@ internal sealed class UtcDateTimeSerializer
         _propertyName = propertyName;
     }
 
+    /// <param name="inner">The driver serializer that does the reading and writing.</param>
+    /// <param name="allowLocal">
+    /// <see langword="true"/> for a property that was configured for local time (<c>HasDateTimeKind(DateTimeKind.Local)</c>),
+    /// which keeps accepting <see cref="DateTimeKind.Local"/> values.
+    /// </param>
+    /// <param name="property">
+    /// The property being serialized, or <see langword="null"/>. Its name is only formatted if a value is rejected, because
+    /// the update pipeline asks for a serializer for every property of every entity it writes.
+    /// </param>
+    public UtcDateTimeSerializer(DateTimeSerializer inner, bool allowLocal, IReadOnlyPropertyBase? property)
+        : this(inner, allowLocal, propertyName: null, property)
+    {
+    }
+
+    private UtcDateTimeSerializer(
+        DateTimeSerializer inner, bool allowLocal, string? propertyName, IReadOnlyPropertyBase? property)
+        : this(inner, allowLocal, propertyName)
+    {
+        _property = property;
+    }
+
     /// <inheritdoc />
     public BsonType Representation => _inner.Representation;
 
@@ -66,13 +88,17 @@ internal sealed class UtcDateTimeSerializer
     /// <inheritdoc />
     public override void Serialize(BsonSerializationContext context, BsonSerializationArgs args, DateTime value)
     {
-        Validate(value, _allowLocal, _propertyName);
+        if (!IsAccepted(value, _allowLocal))
+        {
+            Throw(value, _allowLocal, _propertyName ?? (_property == null ? null : GetPropertyName(_property)));
+        }
+
         _inner.Serialize(context, args, value);
     }
 
     /// <inheritdoc />
     public UtcDateTimeSerializer WithRepresentation(BsonType representation)
-        => new(_inner.WithRepresentation(representation), _allowLocal, _propertyName);
+        => new(_inner.WithRepresentation(representation), _allowLocal, _propertyName, _property);
 
     IBsonSerializer IRepresentationConfigurable.WithRepresentation(BsonType representation)
         => WithRepresentation(representation);
@@ -87,14 +113,20 @@ internal sealed class UtcDateTimeSerializer
     /// <exception cref="InvalidOperationException">The value's kind is not accepted.</exception>
     internal static void Validate(DateTime value, bool allowLocal, string? propertyName)
     {
-        if (value.Kind == DateTimeKind.Utc
-            || (value.Kind == DateTimeKind.Local && allowLocal)
-            || value == DateTime.MinValue
-            || value == DateTime.MaxValue)
+        if (!IsAccepted(value, allowLocal))
         {
-            return;
+            Throw(value, allowLocal, propertyName);
         }
+    }
 
+    private static bool IsAccepted(DateTime value, bool allowLocal)
+        => value.Kind == DateTimeKind.Utc
+           || (value.Kind == DateTimeKind.Local && allowLocal)
+           || value == DateTime.MinValue
+           || value == DateTime.MaxValue;
+
+    private static void Throw(DateTime value, bool allowLocal, string? propertyName)
+    {
         var target = propertyName == null ? "" : $" for property '{propertyName}'";
         var supported = allowLocal ? "DateTimeKind.Utc or DateTimeKind.Local" : "DateTimeKind.Utc";
         throw new InvalidOperationException(
