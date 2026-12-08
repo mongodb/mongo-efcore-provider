@@ -59,7 +59,7 @@ internal static class BsonValueSerializer
             {
                 // Convert.ChangeType rounds (2.5 -> 2), which would match rows the original value never equals.
                 throw new InvalidCastException(
-                    $"Value '{value}' of type '{valueType.Name}' cannot be converted to '{resolved.Name}' without loss.");
+                    $"Value of type '{valueType.Name}' cannot be converted to '{resolved.Name}' without loss.");
             }
 
             return converted;
