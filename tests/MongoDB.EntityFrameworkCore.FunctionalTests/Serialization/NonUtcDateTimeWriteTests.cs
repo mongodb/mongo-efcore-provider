@@ -15,6 +15,7 @@
 
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.Extensions;
@@ -230,9 +231,12 @@ public class NonUtcDateTimeWriteTests(TemporaryDatabaseFixture database) : BaseS
     {
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
             // A fresh database: EnsureCreated seeds only a database that did not exist.
-            => optionsBuilder.UseMongoDB(
-                collection.Database.Client,
-                collection.Database.DatabaseNamespace.DatabaseName + "_seed" + Guid.NewGuid().ToString("N")[..8]);
+            => optionsBuilder
+                .UseMongoDB(
+                    collection.Database.Client,
+                    collection.Database.DatabaseNamespace.DatabaseName + "_seed" + Guid.NewGuid().ToString("N")[..8])
+                // Each context has its own database name, so its own internal service provider.
+                .ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
             => modelBuilder.Entity<Doc>().ToCollection(collection.CollectionNamespace.CollectionName)
