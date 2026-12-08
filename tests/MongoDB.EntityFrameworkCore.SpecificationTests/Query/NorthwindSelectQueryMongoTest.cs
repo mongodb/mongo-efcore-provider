@@ -143,7 +143,7 @@ Orders.{ "$project" : { "_v" : { "$cond" : { "if" : { "$ne" : [{ "$mod" : ["$_id
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Truncation resulted in data loss EF-X004
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Projection_when_arithmetic_expression_precedence(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Projection_when_arithmetic_expression_precedence(async), typeof(FormatException));
             return;
         }
 
@@ -246,7 +246,7 @@ Employees.{ "$match" : { "_id" : 1 } }, { "$project" : { "_v" : ["$_id", "$Repor
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Unknown reasons EF-X009
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Select_bool_closure_with_order_parameter_with_cast_to_nullable(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Select_bool_closure_with_order_parameter_with_cast_to_nullable(async), typeof(MongoCommandException));
             return;
         }
 
@@ -1260,7 +1260,7 @@ Orders.{ "$match" : { "_id" : 10250 } }, { "$project" : { "_v" : { "$divide" : [
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: mixed entity-and-count projection (new { c, c.Orders.ToList().Count() }) is the mixed path
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.ToList_Count_in_projection_works(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.ToList_Count_in_projection_works(async), "The property 'Customer.Count' could not be found");
             return;
         }
 

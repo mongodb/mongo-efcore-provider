@@ -430,7 +430,7 @@ Customers.{ "$match" : { "$expr" : { "$gte" : [{ "$indexOfCP" : ["$CompanyName",
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate String.FirstOrDefault and String.LastOrDefault issue EF-248
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_FirstOrDefault_MethodCall(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_FirstOrDefault_MethodCall(async), "must implement IBsonArraySerializer");
             return;
         }
 
@@ -447,7 +447,7 @@ Customers.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$eq" : [{ 
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Translate String.FirstOrDefault and String.LastOrDefault issue EF-248
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_LastOrDefault_MethodCall(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.String_LastOrDefault_MethodCall(async), "must implement IBsonArraySerializer");
             return;
         }
 

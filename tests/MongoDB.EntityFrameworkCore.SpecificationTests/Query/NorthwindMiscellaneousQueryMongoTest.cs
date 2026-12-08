@@ -4377,7 +4377,7 @@ Customers.{ "$match" : { "City" : "London" } }, { "$sort" : { "City" : 1, "_id" 
             // main could not translate Max over a cross-collection navigation at all ("could not be translated"), so this is not a break. It
             // now runs, and a nullable Max returns null for an empty navigation; the non-nullable form surfaces as a FormatException
             // ("Cannot deserialize a 'Int32' from BsonType 'Null'") rather than EF's InvalidOperationException.
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_on_empty_sequence_throws(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_on_empty_sequence_throws(async), typeof(FormatException));
             return;
         }
 

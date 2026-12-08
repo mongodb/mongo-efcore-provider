@@ -62,8 +62,7 @@ public class BuiltInDataTypesMongoTest(BuiltInDataTypesMongoTest.BuiltInDataType
         if (TestQueryProvider.IsDriverLinq)
         {
             // Fails: Cross-document navigation access issue EF-216
-            Assert.Contains(
-                "Unsupported cross-DbSet query",
+            AssertCrossDbSetGuard(
                 Assert.Throws<InvalidOperationException>(() => base.Can_read_back_mapped_enum_from_collection_first_or_default()).Message);
         }
         else
@@ -84,9 +83,15 @@ public class BuiltInDataTypesMongoTest(BuiltInDataTypesMongoTest.BuiltInDataType
     #endif
 
     private static async Task AssertCrossDbSetGuard(Func<Task> query)
-        => Assert.Contains(
-            "Unsupported cross-DbSet query",
-            (await Assert.ThrowsAsync<InvalidOperationException>(query)).Message);
+        => AssertCrossDbSetGuard((await Assert.ThrowsAsync<InvalidOperationException>(query)).Message);
+
+    // The guard must fire for the Animal -> AnimalIdentification navigation this test reads, not for an unrelated cross-DbSet query.
+    private static void AssertCrossDbSetGuard(string message)
+    {
+        Assert.Contains("Unsupported cross-DbSet query", message);
+        Assert.Contains("+Animal'", message);
+        Assert.Contains("+AnimalIdentification'", message);
+    }
 
     private static void AssertTranslationFailed(Action query)
         => Assert.Contains(

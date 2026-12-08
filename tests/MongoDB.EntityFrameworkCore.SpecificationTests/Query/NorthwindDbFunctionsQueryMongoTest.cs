@@ -98,7 +98,7 @@ Customers.
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: translation of Like issue EF-222
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Like_all_literals(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Like_all_literals(async), typeof(System.Reflection.TargetInvocationException));
             return;
         }
 

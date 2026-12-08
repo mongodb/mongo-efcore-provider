@@ -1269,7 +1269,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$concat" : ["A", "B", 
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: String.FirstOrDefault and String.LastOrDefault are not translated EF-248
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.FirstOrDefault());
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.FirstOrDefault(), "must implement IBsonArraySerializer");
             return;
         }
 #endif
@@ -1288,7 +1288,7 @@ BasicTypesEntities.{ "$match" : { "$expr" : { "$eq" : [{ "$cond" : { "if" : { "$
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: String.FirstOrDefault and String.LastOrDefault are not translated EF-248
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.LastOrDefault());
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.LastOrDefault(), "must implement IBsonArraySerializer");
             return;
         }
 #endif

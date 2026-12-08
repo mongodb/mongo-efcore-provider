@@ -250,7 +250,7 @@ Orders.{ "$match" : { "_id" : -1 } }, { "$group" : { "_id" : null, "_min" : { "$
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Max over empty nullables issue EF-227
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min_no_data_nullable(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min_no_data_nullable(async), "Sequence contains no elements");
             return;
         }
 
@@ -267,7 +267,7 @@ Orders.{ "$match" : { "_id" : -1 } }, { "$group" : { "_id" : null, "_min" : { "$
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Max over empty nullables issue EF-227
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min_no_data_cast_to_nullable(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Min_no_data_cast_to_nullable(async), "Sequence contains no elements");
             return;
         }
 
@@ -303,7 +303,7 @@ Orders.{ "$match" : { "_id" : -1 } }, { "$group" : { "_id" : null, "_max" : { "$
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Max over empty nullables issue EF-227
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_no_data_nullable(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_no_data_nullable(async), "Sequence contains no elements");
             return;
         }
 
@@ -320,7 +320,7 @@ Orders.{ "$match" : { "_id" : -1 } }, { "$group" : { "_id" : null, "_max" : { "$
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Max over empty nullables issue EF-227
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_no_data_cast_to_nullable(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Max_no_data_cast_to_nullable(async), "Sequence contains no elements");
             return;
         }
 
@@ -800,7 +800,7 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Truncation data loss issue EF-228
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sum_on_float_column(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sum_on_float_column(async), typeof(TruncationException));
             return;
         }
 
@@ -818,7 +818,7 @@ OrderDetails.{ "$match" : { "_id.ProductID" : { "$eq" : 1 } } }, { "$group" : { 
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Subquery selection EF-X001
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sum_on_float_column_in_subquery(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Sum_on_float_column_in_subquery(async), typeof(FormatException));
             return;
         }
 
@@ -951,7 +951,7 @@ Customers.{ "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
             // Fails: Truncation data loss issue EF-228
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Average_on_float_column(async));
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Average_on_float_column(async), typeof(TruncationException));
             return;
         }
 
