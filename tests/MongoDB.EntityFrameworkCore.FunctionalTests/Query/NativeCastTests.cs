@@ -2137,6 +2137,28 @@ public class NativeCastTests(TemporaryDatabaseFixture database) : IClassFixture<
             () => context.Entities.AsNoTracking().Where(x => values.Contains(x.I)).Select(x => x.Label).ToList());
     }
 
+    // Control: lossless conversions still succeed. 2.0 is exactly the int 2, and a long 2 narrows to the int 2
+    // without loss, so both match row "b" (I == 2) exactly as in memory.
+    // (Not run under DriverLinq: the driver's own serializer rejects any cross-type element, even 2.0.)
+
+    [Theory]
+    [InlineData(MongoQueryProvider.Native)]
+    [InlineData(MongoQueryProvider.NativeOnly)]
+    public void Object_list_Contains_with_an_exactly_convertible_element_still_matches(MongoQueryProvider mode)
+    {
+        var collection = Seed(nameof(Object_list_Contains_with_an_exactly_convertible_element_still_matches));
+
+        using var context = CreateContext(collection, mode);
+
+        var doubles = new List<object> { 2.0 };
+        Assert.Equal(["b"],
+            context.Entities.AsNoTracking().Where(x => doubles.Contains(x.I)).Select(x => x.Label).ToList());
+
+        var longs = new List<object> { 2L };
+        Assert.Equal(["b"],
+            context.Entities.AsNoTracking().Where(x => longs.Contains(x.I)).Select(x => x.Label).ToList());
+    }
+
     private IMongoCollection<Row> Seed(string name)
     {
         var collection = database.MongoDatabase.GetCollection<Row>(UniqueCollectionName(name));
