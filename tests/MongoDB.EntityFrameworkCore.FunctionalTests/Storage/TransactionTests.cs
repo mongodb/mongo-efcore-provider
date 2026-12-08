@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+using System.Runtime.CompilerServices;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.EntityFrameworkCore.Storage;
@@ -292,16 +293,25 @@ public class TransactionTests(TemporaryDatabaseFixture database)
         scope.Complete();
     }
 
+    // Each AutoTransactionBehavior variant gets its own collection (named from the calling test plus the behavior)
+    // so variants never share data, and the context has the behavior applied.
+    private (IMongoCollection<SimpleEntity> Collection, SingleEntityDbContext<SimpleEntity> Db) CreateDb(
+        AutoTransactionBehavior behavior, [CallerMemberName] string? name = null)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(name, behavior);
+        var db = SingleEntityDbContext.Create(collection);
+        db.Database.AutoTransactionBehavior = behavior;
+        return (collection, db);
+    }
+
     [Theory]
     [InlineData(AutoTransactionBehavior.Always)]
     [InlineData(AutoTransactionBehavior.WhenNeeded)]
     [InlineData(AutoTransactionBehavior.Never)]
     public void Ambient_TransactionScope_blocks_SaveChanges(AutoTransactionBehavior behavior)
     {
-        var collection = database.CreateCollection<SimpleEntity>();
-
-        using var db = SingleEntityDbContext.Create(collection);
-        db.Database.AutoTransactionBehavior = behavior;
+        var (collection, db) = CreateDb(behavior);
+        using var _ = db;
         db.Entities.Add(new SimpleEntity { name = "ambient" });
 
         using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
@@ -313,12 +323,14 @@ public class TransactionTests(TemporaryDatabaseFixture database)
         Assert.Empty(collection.AsQueryable().ToList());
     }
 
-    [Fact]
-    public async Task Ambient_TransactionScope_blocks_SaveChangesAsync()
+    [Theory]
+    [InlineData(AutoTransactionBehavior.Always)]
+    [InlineData(AutoTransactionBehavior.WhenNeeded)]
+    [InlineData(AutoTransactionBehavior.Never)]
+    public async Task Ambient_TransactionScope_blocks_SaveChangesAsync(AutoTransactionBehavior behavior)
     {
-        var collection = database.CreateCollection<SimpleEntity>();
-
-        await using var db = SingleEntityDbContext.Create(collection);
+        var (collection, db) = CreateDb(behavior);
+        await using var _ = db;
         db.Entities.Add(new SimpleEntity { name = "ambient" });
 
         using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
@@ -330,12 +342,14 @@ public class TransactionTests(TemporaryDatabaseFixture database)
         Assert.Empty(collection.AsQueryable().ToList());
     }
 
-    [Fact]
-    public void Suppress_scope_inside_ambient_scope_allows_SaveChanges()
+    [Theory]
+    [InlineData(AutoTransactionBehavior.Always)]
+    [InlineData(AutoTransactionBehavior.WhenNeeded)]
+    [InlineData(AutoTransactionBehavior.Never)]
+    public void Suppress_scope_inside_ambient_scope_allows_SaveChanges(AutoTransactionBehavior behavior)
     {
-        var collection = database.CreateCollection<SimpleEntity>();
-
-        using var db = SingleEntityDbContext.Create(collection);
+        var (collection, db) = CreateDb(behavior);
+        using var _ = db;
         db.Entities.Add(new SimpleEntity { name = "suppressed" });
 
         using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
@@ -347,12 +361,14 @@ public class TransactionTests(TemporaryDatabaseFixture database)
         Assert.Single(collection.AsQueryable().ToList());
     }
 
-    [Fact]
-    public void SaveChanges_can_be_retried_after_ambient_scope_ends()
+    [Theory]
+    [InlineData(AutoTransactionBehavior.Always)]
+    [InlineData(AutoTransactionBehavior.WhenNeeded)]
+    [InlineData(AutoTransactionBehavior.Never)]
+    public void SaveChanges_can_be_retried_after_ambient_scope_ends(AutoTransactionBehavior behavior)
     {
-        var collection = database.CreateCollection<SimpleEntity>();
-
-        using var db = SingleEntityDbContext.Create(collection);
+        var (collection, db) = CreateDb(behavior);
+        using var _ = db;
         var entity = new SimpleEntity { name = "retry" };
         db.Entities.Add(entity);
 
