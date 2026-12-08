@@ -207,7 +207,13 @@ Scope, joins, grouping:
       evaluates it per element (`BuildReferencedCollectionSelectReader`) and yields the `List<TResult>`, so no element entity is constructed, resolved against
       the change tracker or tracked, and an unsaved change to an already tracked row is never read. Because no entity is built, a property getter or
       constructor normalization of the element type does not run, and a stored element missing a required scalar the lambda does NOT read no longer throws.
-      A selector the rewriter declines is still applied to the materialized, and under `TrackAll` tracked, entity.
+      A selector the rewriter declines but that still only reads mapped scalar properties of the element (`Total.ToString()`;
+      `NativeReferencedElementMatcher.ClassifySelector` = `ScalarMembersOnly`) is answered from the stored row too: the array is flagged
+      `ArrayAliasProjectionExpression.UntrackedElements` and its elements are built as a no-tracking query would build them
+      (`MongoQueryContext.BeginUntracked`: the identity lookup finds nothing and `StartTracking` starts nothing; the streamed shaper does it in
+      `MongoEntityListSerializer`, the DOM one by wrapping the list in `MongoQueryContext.RunUntracked`). A selector that uses the element itself
+      (returns it, keeps it beside a scalar, calls a method on it) is unchanged: it sees the tracked instance, which is EF Core's identity
+      resolution; it is deliberately not refused, because tracking decides what a result is, never whether a query translates.
   - **`Where` and `OrderBy`/`ThenBy` keys** use the same resolver via `NativeReferencedCollectionBinder`. Accept on "the
     resolver resolved a source", never on "it staged a new lookup" (an earlier op may have registered it). Stage nothing
     until the whole predicate/key translated, then relocate a trailing sort

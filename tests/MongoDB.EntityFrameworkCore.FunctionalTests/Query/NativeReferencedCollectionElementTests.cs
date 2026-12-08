@@ -443,6 +443,45 @@ public class NativeReferencedCollectionElementTests(TemporaryDatabaseFixture dat
         Assert.Equal(999, tracked.Total);
     }
 
+    // A scalar selector the streaming fusion declines (int.ToString() is not one MongoElementSelectorRewriter accepts) still only reads scalar
+    // members of the element, so the elements are built outside the change tracker and it reads the stored value too.
+    [Theory]
+    [InlineData(MongoQueryProvider.NativeOnly)]
+    [InlineData(MongoQueryProvider.Native)]
+    public void A_scalar_selector_the_fusion_declines_reads_the_stored_value_and_tracks_nothing(MongoQueryProvider mode)
+    {
+        var names = Seed();
+        using var db = Create(names, mode, withNavigation: true);
+
+        var tracked = db.Set<Ord>().Single(o => o.Id == 2);
+        tracked.Total = 999;
+        var trackedBefore = db.ChangeTracker.Entries<Ord>().Count();
+
+        var totals = db.Set<Cust>().Where(c => c.Id == "A1")
+            .Select(c => new { c.Id, Ts = c.Orders.OrderBy(o => o.Id).Select(o => o.Total.ToString()).ToList() }).Single().Ts;
+
+        Assert.Equal(["10", "20", "600"], totals);
+        Assert.Equal(999, tracked.Total);
+        Assert.Equal(trackedBefore, db.ChangeTracker.Entries<Ord>().Count());
+    }
+
+    // The leaf is the element itself: a tracking query returns the tracked instance, with its unsaved change (EF Core's identity resolution).
+    [Fact]
+    public void A_list_of_entities_is_resolved_against_the_change_tracker()
+    {
+        var names = Seed();
+        using var db = Create(names, MongoQueryProvider.NativeOnly, withNavigation: true);
+
+        var tracked = db.Set<Ord>().Single(o => o.Id == 2);
+        tracked.Total = 999;
+
+        var orders = db.Set<Cust>().Where(c => c.Id == "A1")
+            .Select(c => new { c.Id, Os = c.Orders.OrderBy(o => o.Id).ToList() }).Single().Os;
+
+        Assert.Same(tracked, orders.Single(o => o.Id == 2));
+        Assert.Equal(999, orders.Single(o => o.Id == 2).Total);
+    }
+
     private Ctx Create(string[] names, MongoQueryProvider mode, bool withNavigation)
     {
         var options = new DbContextOptionsBuilder<Ctx>()
