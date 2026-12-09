@@ -385,9 +385,12 @@ public class BulkOperationsOwnedNavigationTests(TemporaryDatabaseFixture databas
         public Region? Region { get; set; }
     }
 
-    private SingleEntityDbContext<Store> CreateStoreContext(string name, bool async)
-        => SingleEntityDbContext.Create<Store>(
-            database,
+    // MongoDB before 7.0 rejects creating a collection that already exists, so only the seeding context creates it.
+    private SingleEntityDbContext<Store> CreateStoreContext(string name, bool async, bool create = false)
+        => SingleEntityDbContext.Create(
+            create
+                ? database.CreateCollection<Store>(name, async)
+                : database.GetCollection<Store>(TemporaryDatabaseFixtureBase.CreateCollectionName(name, async)),
             mb =>
             {
                 mb.Entity<Region>().ToUniqueCollection(name + "Regions", async);
@@ -396,14 +399,11 @@ public class BulkOperationsOwnedNavigationTests(TemporaryDatabaseFixture databas
                     b.HasOne(s => s.Region).WithMany().HasForeignKey(s => s.RegionId);
                     b.Navigation(s => s.Region).AutoInclude();
                 });
-            },
-            null,
-            name,
-            async);
+            });
 
     private SingleEntityDbContext<Store> SeedStores(string name, bool async)
     {
-        using (var seed = CreateStoreContext(name, async))
+        using (var seed = CreateStoreContext(name, async, create: true))
         {
             var eu = new Region { _id = ObjectId.GenerateNewId(), Name = "EU" };
             seed.AddRange(
@@ -514,8 +514,10 @@ public class BulkOperationsOwnedNavigationTests(TemporaryDatabaseFixture databas
     public async Task A_required_cross_collection_auto_include_is_still_rejected(bool async)
     {
         var name = nameof(A_required_cross_collection_auto_include_is_still_rejected);
-        SingleEntityDbContext<RequiredStore> Create() => SingleEntityDbContext.Create<RequiredStore>(
-            database,
+        // Create the collection once: MongoDB before 7.0 rejects creating one that already exists.
+        IMongoCollection<RequiredStore>? collection = null;
+        SingleEntityDbContext<RequiredStore> Create() => SingleEntityDbContext.Create(
+            collection ??= database.CreateCollection<RequiredStore>(name, async),
             mb =>
             {
                 mb.Entity<Region>().ToUniqueCollection(name + "Regions", async);
@@ -524,10 +526,7 @@ public class BulkOperationsOwnedNavigationTests(TemporaryDatabaseFixture databas
                     b.HasOne(s => s.Region).WithMany().HasForeignKey(s => s.RegionId).IsRequired();
                     b.Navigation(s => s.Region).AutoInclude();
                 });
-            },
-            null,
-            name,
-            async);
+            });
 
         using (var seed = Create())
         {
@@ -569,8 +568,10 @@ public class BulkOperationsOwnedNavigationTests(TemporaryDatabaseFixture databas
     public async Task ExecuteDelete_over_two_cross_collection_auto_includes(bool async)
     {
         var name = nameof(ExecuteDelete_over_two_cross_collection_auto_includes);
-        SingleEntityDbContext<TwoRefStore> Create() => SingleEntityDbContext.Create<TwoRefStore>(
-            database,
+        // Create the collection once: MongoDB before 7.0 rejects creating one that already exists.
+        IMongoCollection<TwoRefStore>? collection = null;
+        SingleEntityDbContext<TwoRefStore> Create() => SingleEntityDbContext.Create(
+            collection ??= database.CreateCollection<TwoRefStore>(name, async),
             mb =>
             {
                 mb.Entity<Region>().ToUniqueCollection(name + "Regions", async);
@@ -582,10 +583,7 @@ public class BulkOperationsOwnedNavigationTests(TemporaryDatabaseFixture databas
                     b.Navigation(s => s.Region).AutoInclude();
                     b.Navigation(s => s.Owner).AutoInclude();
                 });
-            },
-            null,
-            name,
-            async);
+            });
 
         using (var seed = Create())
         {
