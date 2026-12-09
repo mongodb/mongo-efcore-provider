@@ -167,6 +167,8 @@ In a table-per-hierarchy mapping, `db.Set<Dog>()` (or a join onto it) did not fi
 
 Querying a derived type returning only that type is what EF Core means by it, and what `OfType<Dog>()` already did.
 
+The same scoping applies to `ExecuteUpdate` and `ExecuteDelete` on a derived `DbSet` (see the bulk operations entry below). `VectorSearch` cannot be scoped this way, because `$vectorSearch` must be the first stage and cannot filter on the discriminator, so `Set<Dog>().VectorSearch(...)` now throws `InvalidOperationException`; use `Set<Animal>().VectorSearch(...).OfType<Dog>()`.
+
 #### Mitigations
 
 A query that relied on reading sibling documents through the derived set must query the base type (`Set<Animal>()`) instead.
@@ -208,6 +210,8 @@ returned every order of each matching customer, including those with `OrderID >=
 The default query provider, `MongoQueryProvider.DriverLinq`, cannot honor a filter on a join's inner source, so it now throws an exception whose message names the unsupported query shape instead of returning unfiltered rows. The same applies to a `Native`-mode query that falls back to driver-LINQ after the native translator declines for a different reason.
 
 With the opt-in `Native` or `NativeOnly` query provider the filter is honored: it is applied inside the join's `$lookup`, so only the filtered rows are joined, with or without an `Include`. Left joins keep the outer row with a `null` inner when no inner row passes the filter, and a parameter in the filter is read on each execution.
+
+The same applies when the filtered entity is reached by following two or more reference navigations (for example `r.Mid.Secret.Canary`, or `Include(r => r.Mid).ThenInclude(m => m.Secret)`) and the joined entity has a `HasQueryFilter` (such as a tenant or soft-delete filter). The default provider previously dropped those filters and returned the other tenants' or deleted rows; it now throws, and `Native`/`NativeOnly` apply the filters.
 
 #### Why
 
@@ -655,8 +659,9 @@ For a value that differs per document, load the entities and set the property in
   document only. `Skip`/`Take` and `OfType<TDerived>()` use the two-phase operation, which writes in batches of up to 50,000 ids inside
   one transaction.
 - A setter on the primary key or the discriminator is rejected before anything is written (`InvalidOperationException`).
-- `OfType<TDerived>()` is supported and scoped by the discriminator. A bulk operation on a derived-type `DbSet` is rejected
-  (`InvalidOperationException`); query the root type and narrow it with `OfType<TDerived>()` instead.
+- `OfType<TDerived>()` is supported and scoped by the discriminator. A bulk operation on a derived-type `DbSet` is treated as the same
+  operation on the root type narrowed with `OfType<TDerived>()`, so it affects only documents of the derived type and its subtypes (it uses
+  the two-phase operation, like `OfType<TDerived>()`). A setter on a property declared only on the derived type is valid.
 - The event data types gained `Strategy`, `Phase`, `Command` (redacted to `?` unless sensitive-data logging is on), `LogSensitiveData` and, for
   updates, `MatchedCount`. The `Executing` log message now reads `Strategy=..., Phase=..., Targets=..., Command=...` and the `Executed` message
   `Phase=..., Targets=..., Deleted=...` (`Matched=..., Modified=...` for an update). The old event data constructors are kept.
@@ -687,8 +692,8 @@ other types. The diagnostics changes make the operation observable.
 
 #### Mitigations
 
-If you depended on ordering or `Distinct` running in a transaction, open an explicit transaction around the call. Replace a bulk operation on a
-derived-type `DbSet` with one on the root type narrowed by `OfType<TDerived>()`. If you subscribe to the events, expect more than one
+If you depended on ordering or `Distinct` running in a transaction, open an explicit transaction around the call. A bulk operation on a
+derived-type `DbSet` now affects only that type; to affect the whole hierarchy, run it on the root type. If you subscribe to the events, expect more than one
 `Executing`/`Executed` pair for a two-phase operation (one for `ReadTargets`, one per `WriteTargets` batch), filter on `Phase`, and sum the
 counts of the `WriteTargets` `Executed` events for the totals. Subscribe to `BulkDeleteFailed`/`BulkUpdateFailed` to see an operation that
 throws.
