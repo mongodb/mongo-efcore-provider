@@ -91,7 +91,8 @@ Entity Framework Core and MongoDB have a wide variety of features. This provider
 - MongoDB vector & full text search (Previously known as Atlas Vector Search and Atlas Search)
 - [Client Side Field Level Encryption](https://www.mongodb.com/docs/manual/core/csfle/quick-start/) and [Queryable Encryption](https://www.mongodb.com/docs/manual/core/queryable-encryption/) compatibility
 - Bulk `ExecuteUpdate` and `ExecuteDelete` (EF 9+) on a single collection. Setters must target mapped root scalar properties, and may use constant, parameter or self-referencing values; nested/owned properties, key properties (which map to the immutable `_id` element) and the type discriminator cannot be set. Bulk operations bypass the change tracker, so concurrency tokens are neither checked nor protected.
-  
+  - With Queryable Encryption, `ExecuteDelete` works, but `ExecuteUpdate` is rejected because multi-document updates are not allowed; use `SaveChanges` instead. Client-Side Field Level Encryption has not been verified with bulk operations.
+
 ## Limitations
 
 A number of Entity Framework Core features are not currently supported but planned for future release. If you require use of these facilities
