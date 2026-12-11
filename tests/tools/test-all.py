@@ -753,7 +753,7 @@ def main() -> int:
     ap.add_argument('--projects', default='unit,functional,spec', help='unit, functional, spec (default: all three)')
     ap.add_argument('--filter', help='bare text = fully qualified name contains it; or a VSTest filter expression')
     ap.add_argument('--parallel', type=int, default=0, metavar='N',
-                    help='max runs at once (default: chosen from the CPUs and memory available to Docker; 1 with --shared-db)')
+                    help='max runs at once (default: chosen from the memory available to Docker; 1 with --shared-db)')
     ap.add_argument('--no-pull', action='store_true',
                     help=f'do not `docker pull {ATLAS_IMAGE}` first (tests use whatever image is cached)')
     ap.add_argument('--no-build', action='store_true', help='test the binaries already built for each version')
