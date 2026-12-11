@@ -1037,7 +1037,7 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
     /// <c>EndsWith</c> as a regex anchored with <c>$</c>, which also matches just before a trailing <c>\n</c> (so
     /// <c>"a.pdf\n"</c> ends with <c>".pdf"</c>) and rejects a NUL in the term, and it has no
     /// <c>OrdinalIgnoreCase</c> form in a bulk filter. The pattern is built by
-    /// <see cref="MongoRegexPatternBuilder"/>, as for the native translation, so both paths agree. A term that is
+    /// <see cref="NativeTranslation.MongoRegexPatternBuilder"/>, as for the native translation, so both paths agree. A term that is
     /// another field, or null, is left to the driver.
     /// </summary>
     private Expression? TryRewriteEndsWith(MethodCallExpression node)
