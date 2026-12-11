@@ -30,7 +30,9 @@ dotnet test  MongoDB.EFCoreProvider.sln -c "Debug EF10" --no-build
 dotnet test  MongoDB.EFCoreProvider.sln -c "Debug EF10" --no-build --filter "FullyQualifiedName~ClassName"
 ```
 
-For all four versions in parallel, invoke the `/test-all` skill (EF11 needs the .NET 11 SDK).
+For all four EF versions in both query providers, run `./test-all.sh` (or `test-all.cmd`), or invoke the `/test-all` skill,
+which just runs it. Parallelism is chosen from the memory Docker reports, counted in Atlas containers (`--parallel N`
+overrides); it pulls the latest Atlas Local image first (`--no-pull` skips). EF11 needs the .NET 11 SDK.
 
 **EF11 `SpecificationTests` run through their own executable, not `dotnet test`.** They use xUnit v3 4.x (EF11's Specification.Tests package requires it), which only supports Microsoft.Testing.Platform, and `dotnet test` on SDK 10+ rejects that unless the repo opts in via `global.json` (which would break the xUnit v2 projects on EF8-EF10). Build with `dotnet build MongoDB.EFCoreProvider.sln -c "Debug EF11"`, then run `tests/MongoDB.EntityFrameworkCore.SpecificationTests/bin/Debug EF11/net11.0/MongoDB.EntityFrameworkCore.SpecificationTests.exe` (accepts `-class`, `-method`, `-noColor`). A whole-solution `dotnet test -c "Debug EF11"` therefore reports an error for that one project.
 
