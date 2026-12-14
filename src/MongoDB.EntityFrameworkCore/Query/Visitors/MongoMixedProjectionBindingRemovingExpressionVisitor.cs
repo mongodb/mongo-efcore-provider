@@ -16,6 +16,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
@@ -524,9 +525,9 @@ internal sealed class MongoMixedProjectionBindingRemovingExpressionVisitor
     /// for anything that is not such a navigation member access so the caller can fall back to its other
     /// resolution paths.
     /// </summary>
-    private bool TryBindNavigationMemberAccess(Expression? mappedExpression, Type resultType, out Expression result)
+    private bool TryBindNavigationMemberAccess(Expression? mappedExpression, Type resultType, [NotNullWhen(true)] out Expression? result)
     {
-        result = null!;
+        result = null;
 
         StructuralTypeShaperExpression shaper;
         IProperty? property;
@@ -579,9 +580,9 @@ internal sealed class MongoMixedProjectionBindingRemovingExpressionVisitor
     /// stored array is read from the materialized document and its length taken, treating a missing or null
     /// array as empty. Returns <see langword="false"/> for any other shape (including a filtered count).
     /// </summary>
-    private bool TryBindEmbeddedCollectionCountLeaf(Expression? mappedExpression, Type resultType, out Expression result)
+    private bool TryBindEmbeddedCollectionCountLeaf(Expression? mappedExpression, Type resultType, [NotNullWhen(true)] out Expression? result)
     {
-        result = null!;
+        result = null;
 
         var countCall = mappedExpression is ConditionalExpression { IfFalse: MethodCallExpression guarded }
             ? guarded
@@ -801,7 +802,7 @@ internal sealed class MongoMixedProjectionBindingRemovingExpressionVisitor
 
     // Reads a scalar property access (member or EF.Property, on the root entity or a joined navigation target) from the
     // materialized document.
-    private bool TryReadScalarProperty(Expression node, Type type, out Expression read)
+    private bool TryReadScalarProperty(Expression node, Type type, [NotNullWhen(true)] out Expression? read)
     {
         if (TryBindNavigationMemberAccess(node, type, out read))
         {
@@ -811,7 +812,7 @@ internal sealed class MongoMixedProjectionBindingRemovingExpressionVisitor
         var fieldAccess = TryResolveFieldAccess(node);
         if (fieldAccess.Property is not { } property)
         {
-            read = null!;
+            read = null;
             return false;
         }
 
@@ -859,9 +860,9 @@ internal sealed class MongoMixedProjectionBindingRemovingExpressionVisitor
     /// rebuilt over the resolved reads. Returns <see langword="false"/> for anything that is not such an
     /// arithmetic leaf so the caller can fall back to its other resolution paths.
     /// </summary>
-    private bool TryBindArithmeticLeaf(Expression? mappedExpression, Type resultType, out Expression result)
+    private bool TryBindArithmeticLeaf(Expression? mappedExpression, Type resultType, [NotNullWhen(true)] out Expression? result)
     {
-        result = null!;
+        result = null;
 
         // Over a retained pushed-down Select the driver returns projected documents ({ R, V }) lacking the operands' source
         // elements: every operand would read as missing and the leaf answer a silently wrong value (EF-460). Decline so the

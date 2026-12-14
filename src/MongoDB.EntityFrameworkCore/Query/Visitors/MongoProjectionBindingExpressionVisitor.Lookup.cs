@@ -13,10 +13,9 @@
  * limitations under the License.
  */
 
-#nullable disable
-
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -265,7 +264,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// <summary>
     /// Unwrap a (possibly quoted) lambda selector, returning its body and single parameter.
     /// </summary>
-    private static Expression UnwrapLambdaBody(Expression selector, out ParameterExpression parameter)
+    private static Expression UnwrapLambdaBody(Expression selector, out ParameterExpression? parameter)
     {
         var unwrapped = selector.UnwrapQuote();
         if (unwrapped is LambdaExpression { Parameters: [var p] } lambda)
@@ -294,9 +293,9 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// outer entity we want), as opposed to any transient shaper introduced inside the subquery itself.
     /// Returns <see langword="null"/> when no such shaper is present.
     /// </summary>
-    private static StructuralTypeShaperExpression FindOuterShaper(Expression predicate)
+    private static StructuralTypeShaperExpression? FindOuterShaper(Expression predicate)
     {
-        StructuralTypeShaperExpression found = null;
+        StructuralTypeShaperExpression? found = null;
         var finder = new ShaperFinder(shaper =>
         {
             if (found == null && shaper.ValueBufferExpression is ProjectionBindingExpression)
@@ -342,7 +341,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// non-key outer member) would silently answer with the foreign-key rows. Same strict match as the native binders
     /// (<see cref="NativeTranslation.NativeCorrelationMatcher.TryMatchCorrelatedCollection"/>).
     /// </remarks>
-    internal static INavigation ResolveCollectionNavigation(
+    internal static INavigation? ResolveCollectionNavigation(
         StructuralTypeShaperExpression outerShaper,
         IEntityType outerEntityType,
         IEntityType targetEntityType,
@@ -408,7 +407,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// returns the pending forced-unwind <c>$lookup</c> (matched by alias) so the Include's <c>$lookup</c> can nest in its
     /// sub-pipeline; <see langword="null"/> leaves the caller's type-based matching in charge.
     /// </summary>
-    private LookupExpression TryGetDeclaringJoinLookup(IncludeExpression includeExpression)
+    private LookupExpression? TryGetDeclaringJoinLookup(IncludeExpression includeExpression)
     {
         var entityExpression = includeExpression.EntityExpression.UnwrapIncludes();
 
@@ -732,7 +731,8 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     {
         public bool ReferencesOuter { get; private set; }
 
-        public override Expression Visit(Expression node)
+        [return: NotNullIfNotNull(nameof(node))]
+        public override Expression? Visit(Expression? node)
         {
             if (ReferencesOuter || node == null)
             {

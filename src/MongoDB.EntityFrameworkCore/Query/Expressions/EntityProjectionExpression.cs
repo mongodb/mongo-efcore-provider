@@ -54,7 +54,7 @@ internal sealed class EntityProjectionExpression : EntityTypedExpression, IPrint
             ? new EntityProjectionExpression(EntityType, accessExpression)
             : this;
 
-    private Expression BindProperty(IProperty property)
+    private Expression? BindProperty(IProperty property)
     {
         if (!EntityType.IsAssignableFrom(property.DeclaringType)
             && !property.DeclaringType.IsAssignableFrom(EntityType))
@@ -63,7 +63,7 @@ internal sealed class EntityProjectionExpression : EntityTypedExpression, IPrint
                 $"Unable to bind 'property' '{property.Name}' to an entity projection of '{EntityType.DisplayName()}'.");
         }
 
-        return null!;
+        return null;
     }
 
     public Expression BindNavigation(INavigation navigation)

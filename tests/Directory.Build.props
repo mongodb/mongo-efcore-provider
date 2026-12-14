@@ -7,7 +7,10 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <NoWarn>EF1001,CS8602,CS8618</NoWarn>
+    <!-- CS8618 (non-nullable property uninitialized) stays suppressed: enabling it gave ~730 warnings on
+         entity/model properties that EF Core or the test populates. -->
+    <NoWarn>EF1001,CS8618</NoWarn>
+    <WarningsAsErrors>nullable</WarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>

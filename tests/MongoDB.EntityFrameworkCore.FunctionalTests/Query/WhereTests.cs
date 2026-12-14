@@ -202,7 +202,7 @@ public class WhereTests(ReadOnlySampleGuidesFixture database)
     {
         var results = _db.Planets.Where(p => p.mainAtmosphere.Contains("H2")).ToArray();
         Assert.Equal(4, results.Length);
-        Assert.All(results, p => Assert.Contains("H2", p.mainAtmosphere));
+        Assert.All(results, p => Assert.Contains("H2", p.mainAtmosphere!));
     }
 
     [Fact]
@@ -210,31 +210,31 @@ public class WhereTests(ReadOnlySampleGuidesFixture database)
     {
         var results = _db.Planets.Where(p => !p.mainAtmosphere.Contains("H2")).ToArray();
         Assert.Equal(4, results.Length);
-        Assert.All(results, p => Assert.DoesNotContain("H2", p.mainAtmosphere));
+        Assert.All(results, p => Assert.DoesNotContain("H2", p.mainAtmosphere!));
     }
 
     [Fact]
     public void Where_string_array_length()
     {
-        var results = _db.Planets.Where(p => p.mainAtmosphere.Length == 3).ToArray();
+        var results = _db.Planets.Where(p => p.mainAtmosphere!.Length == 3).ToArray();
         Assert.Equal(6, results.Length);
-        Assert.All(results, p => Assert.Equal(3, p.mainAtmosphere.Length));
+        Assert.All(results, p => Assert.Equal(3, p.mainAtmosphere!.Length));
     }
 
     [Fact]
     public void Where_string_array_count()
     {
-        var results = _db.Planets.Where(p => p.mainAtmosphere.Count() == 2).ToArray();
+        var results = _db.Planets.Where(p => p.mainAtmosphere!.Count() == 2).ToArray();
         Assert.Single(results);
-        Assert.Equal(2, results[0].mainAtmosphere.Length);
+        Assert.Equal(2, results[0].mainAtmosphere!.Length);
     }
 
     [Fact]
     public void Where_string_array_any()
     {
-        var results = _db.Planets.Where(p => p.mainAtmosphere.Any()).ToArray();
+        var results = _db.Planets.Where(p => p.mainAtmosphere!.Any()).ToArray();
         Assert.Equal(7, results.Length);
-        Assert.All(results, p => Assert.NotEmpty(p.mainAtmosphere));
+        Assert.All(results, p => Assert.NotEmpty(p.mainAtmosphere!));
     }
 
     [Fact]
