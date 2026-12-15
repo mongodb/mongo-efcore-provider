@@ -612,6 +612,38 @@ internal sealed class MongoPipelineFactory
             return RenderFilteredLookup(lookup, renderer, placeholders);
         }
 
+        // A lookup only a Count reads brings back the count, not every related document.
+        if (lookup.RendersAsCount)
+        {
+            return new BsonDocument("$lookup", new BsonDocument
+            {
+                { "from", lookup.From },
+                { "localField", lookup.LocalField },
+                { "foreignField", lookup.ForeignField },
+                { "pipeline", new BsonArray { new BsonDocument("$count", LookupExpression.CountField) } },
+                { "as", lookup.As }
+            });
+        }
+
+        // A lookup only a bare Any reads brings back one id, and the scan stops at the first match.
+        if (lookup.RendersAsPresence)
+        {
+            return new BsonDocument("$lookup", new BsonDocument
+            {
+                { "from", lookup.From },
+                { "localField", lookup.LocalField },
+                { "foreignField", lookup.ForeignField },
+                {
+                    "pipeline", new BsonArray
+                    {
+                        new BsonDocument("$limit", 1),
+                        new BsonDocument("$project", new BsonDocument("_id", 1))
+                    }
+                },
+                { "as", lookup.As }
+            });
+        }
+
         // CorrelatedReducer uses localField/foreignField plus a pipeline ($match/$sort/$limit:1): an indexable
         // equality join. ToLookupStageDocument's let+pipeline ($expr) shape is for kinds like NestedInclude,
         // which have no single equality field at this level.

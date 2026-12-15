@@ -428,6 +428,50 @@ internal sealed class LookupExpression
     /// </remarks>
     public bool IsBareCountSizeSource { get; set; }
 
+    /// <summary>The field a count-shaped lookup (<see cref="RendersAsCount"/>) puts its one count in: <c>[{ n: 3 }]</c>.</summary>
+    public const string CountField = "n";
+
+    /// <summary>
+    /// Set when a native <c>Count</c> consumer created this lookup, so the native renderer MAY emit it as a <c>$count</c> sub-pipeline
+    /// instead of the whole related array. Never read by the driver-LINQ bridge, which always sees the plain array.
+    /// </summary>
+    public bool IsCountConsumerLookup { get; set; }
+
+    /// <summary>
+    /// Set when anything other than a <c>Count</c> reads, registers or reuses this lookup's array (an Include, a quantifier or aggregate
+    /// over it, a projected list), which therefore needs the elements. Conservative: it is never cleared.
+    /// </summary>
+    public bool IsReadAsArray { get; set; }
+
+    /// <summary>
+    /// Whether the native pipeline emits this lookup as <c>pipeline: [..., { $count: "n" }]</c>: only the count crosses into the document,
+    /// not every related document. Decided at render time, after every consumer has registered; every <see cref="Expressions.MongoSizeExpression"/>
+    /// over this lookup reads the same answer, so the read and the stage cannot disagree.
+    /// </summary>
+    public bool RendersAsCount => MergedInto is { } survivor ? survivor.RendersAsCount : IsShrinkable && HasCountConsumer;
+
+    /// <summary>
+    /// The registered lookup that replaced this one when <see cref="MongoQueryExpression.AddLookup"/> dropped it for sharing its alias. A size
+    /// expression built over this instance reads the survivor's array, so it follows the survivor's shape.
+    /// </summary>
+    public LookupExpression? MergedInto { get; set; }
+
+    /// <summary>
+    /// Whether the native pipeline emits this lookup as <c>pipeline: [{ $limit: 1 }, { $project: { _id: 1 } }]</c>: only a bare <c>Any()</c> reads it
+    /// (<c>$size &gt;= 1</c>), so one id is enough and the scan stops at the first match. A lookup a <c>Count</c> also reads is count-shaped instead.
+    /// </summary>
+    public bool RendersAsPresence => IsShrinkable && !HasCountConsumer && HasPresenceConsumer;
+
+    /// <summary>A bare <c>Count()</c> (comparison, projection or ordering) reads this lookup.</summary>
+    public bool HasCountConsumer { get; set; }
+
+    /// <summary>A bare <c>Any()</c> reads this lookup.</summary>
+    public bool HasPresenceConsumer { get; set; }
+
+    private bool IsShrinkable
+        => IsCountConsumerLookup && !IsReadAsArray && Navigation is not null && !IsCorrelatedArraySource && IsNativeCollectionLookup
+           && CompositeKey is null && !ExcludesNullLocalKey && InnerPredicate is null && !HasElementStages && !HasOuterConditions;
+
     /// <summary>
     /// A single-level collection Include the native pipeline can emit as a not-unwound <c>$lookup</c> array at the plain
     /// alias; the driver-LeftJoin and flat-nested shapes stay fallback-only.

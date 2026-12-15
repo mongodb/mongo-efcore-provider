@@ -81,7 +81,10 @@ internal static class NativeReferenceCollectionCountPredicateBinder
             return false;
 
         if (lookupToStamp is not null)
+        {
             lookupToStamp.IsBareCountSizeSource = true;
+            lookupToStamp.HasCountConsumer = true;
+        }
 
         foreach (var lookup in pendingLookups)
             mongoQ.AddLookup(lookup);

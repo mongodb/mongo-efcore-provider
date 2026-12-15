@@ -16,6 +16,7 @@
 using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -284,6 +285,61 @@ public class NativeCardinalityTests(TemporaryDatabaseFixture database) : IClassF
         Assert.True(db.Entities.Any());
         using var empty = CreateContext([], MongoQueryProvider.Native, nameof(Any_true_and_false) + "2");
         Assert.False(empty.Entities.Any());
+    }
+
+    // A top-level Any needs one sentinel, not a document: it lowers to $limit 1 then a project of just the id. Whatever feeds it
+    // (a filter, Skip, Distinct, a grouping) must still be honoured before the limit.
+    [Theory]
+    [InlineData(MongoQueryProvider.NativeOnly)]
+    [InlineData(MongoQueryProvider.Native)]
+    public void Any_answers_over_filters_paging_and_distinct(MongoQueryProvider mode)
+    {
+        using var db = CreateContext([1, 2, 2, 3], mode, nameof(Any_answers_over_filters_paging_and_distinct) + mode);
+        Assert.True(db.Entities.Any(e => e.Value > 2));
+        Assert.False(db.Entities.Any(e => e.Value > 3));
+        Assert.True(db.Entities.Where(e => e.Value == 2).Any());
+        Assert.False(db.Entities.Where(e => e.Value == 9).Any());
+        Assert.True(db.Entities.OrderBy(e => e.Value).Skip(3).Any());
+        Assert.False(db.Entities.OrderBy(e => e.Value).Skip(4).Any());
+        Assert.False(db.Entities.OrderBy(e => e.Value).Take(0).Any());
+        Assert.True(db.Entities.Select(e => e.Value).Distinct().Skip(2).Any());
+        Assert.False(db.Entities.Select(e => e.Value).Distinct().Skip(3).Any());
+        Assert.True(db.Entities.GroupBy(e => e.Value).Where(g => g.Count() > 1).Any());
+        Assert.False(db.Entities.GroupBy(e => e.Value).Where(g => g.Count() > 2).Any());
+    }
+
+    [Fact]
+    public async Task Any_async_answers_over_empty_and_non_empty()
+    {
+        using var db = CreateContext([1], MongoQueryProvider.NativeOnly, nameof(Any_async_answers_over_empty_and_non_empty));
+        Assert.True(await db.Entities.AnyAsync());
+        Assert.False(await db.Entities.AnyAsync(e => e.Value > 1));
+    }
+
+    [Fact]
+    public void Any_fetches_one_id_not_the_documents_and_Count_uses_count()
+    {
+        var (loggerFactory, spy) = Utilities.SpyLoggerProvider.Create();
+        var collectionName = TemporaryDatabaseFixtureBase.CreateCollectionName(nameof(Any_fetches_one_id_not_the_documents_and_Count_uses_count)) + Guid.NewGuid().ToString("N")[..8];
+        var collection = database.MongoDatabase.GetCollection<ValueEntity>(collectionName);
+        collection.InsertMany(new[] { 1, 2, 3 }.Select(v => new ValueEntity { Id = ObjectId.GenerateNewId(), Value = v, Name = "payload" }));
+        using var db = SingleEntityDbContext.Create(
+            collection,
+            optionsBuilderAction: b =>
+            {
+                b.ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
+                b.UseLoggerFactory(loggerFactory).EnableSensitiveDataLogging();
+                new MongoDbContextOptionsBuilder(b).UseQueryProvider(MongoQueryProvider.NativeOnly);
+            });
+
+        Assert.True(db.Entities.Any(e => e.Value > 1));
+        var anyMql = spy.GetLogMessagesByEventId(Diagnostics.MongoEventId.ExecutedMqlQuery).Single();
+        Assert.Contains("$limit", anyMql);
+        Assert.Contains("$project", anyMql);
+        Assert.DoesNotContain("payload", anyMql);
+
+        Assert.Equal(2, db.Entities.Count(e => e.Value > 1));
+        Assert.Contains("$count", spy.GetLogMessagesByEventId(Diagnostics.MongoEventId.ExecutedMqlQuery).Last());
     }
 
     // Comparison-predicate All(...) goes native: the binder negates the translated tree via

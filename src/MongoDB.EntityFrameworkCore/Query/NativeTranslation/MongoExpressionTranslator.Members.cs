@@ -579,9 +579,21 @@ internal sealed partial class MongoExpressionTranslator
         [NotNullWhen(true)] out string? arrayPath,
         [NotNullWhen(true)] out IEntityType? elementType,
         out bool isOuter)
+        => TryResolveOwnedCollectionPath(source, out arrayPath, out elementType, out isOuter, out _, ReferencedUse.Array);
+
+    /// <param name="referencedLookup">The navigation's <c>$lookup</c> when the source is a referenced collection, whose shape <paramref name="use"/> describes.</param>
+    /// <param name="use">What the caller reads of a referenced collection's array: only a bare count or presence test lets the lookup shrink.</param>
+    private bool TryResolveOwnedCollectionPath(
+        Expression source,
+        [NotNullWhen(true)] out string? arrayPath,
+        [NotNullWhen(true)] out IEntityType? elementType,
+        out bool isOuter,
+        out LookupExpression? referencedLookup,
+        ReferencedUse use)
     {
         arrayPath = null;
         elementType = null;
+        referencedLookup = null;
 
         // A correlated subquery over another collection, staged as a root-level $lookup array by the binder.
         if (ReferencedCollectionResolver?.Invoke(source) is { } referenced)
@@ -589,6 +601,10 @@ internal sealed partial class MongoExpressionTranslator
             arrayPath = referenced.ArrayPath;
             elementType = referenced.ElementType;
             isOuter = false;
+            referencedLookup = referenced.Lookup;
+            // Recorded with the binder's staging and applied at its commit, never on a lookup that may already be registered.
+            referenced.RecordUse?.Invoke(use);
+
             return true;
         }
 

@@ -236,6 +236,7 @@ internal static class NativeCardinalityBinder
         MongoExpression? operand = null;
         List<LookupExpression> referencedLookups = [];
         List<LookupExpression> referencedStamps = [];
+        List<(LookupExpression Lookup, MongoExpressionTranslator.ReferencedUse Use)> referencedUses = [];
         if (op is MongoAggregateOperator.Sum or MongoAggregateOperator.Min
                or MongoAggregateOperator.Max or MongoAggregateOperator.Average)
         {
@@ -269,7 +270,7 @@ internal static class NativeCardinalityBinder
                 }
                 else if (isPostGroupTerminalAggregate
                          || !NativeReferencedCollectionBinder.TryTranslateAggregateOperand(
-                             mongoQ, selector.Parameters[0], selector.Body, out operand, out referencedLookups, out referencedStamps))
+                             mongoQ, selector.Parameters[0], selector.Body, out operand, out referencedLookups, out referencedStamps, out referencedUses))
                 {
                     // Neither a stored field nor an aggregate over a cross-document collection (`c.Orders.Sum(o => o.Id)`): a correlated
                     // method call or another shape the translator has no arm for — fall back.
@@ -330,7 +331,7 @@ internal static class NativeCardinalityBinder
         }
 
         // Staged by the operand's translation and committed only here, past every decline above.
-        NativeReferencedCollectionBinder.CommitStaged(mongoQ, referencedLookups, referencedStamps);
+        NativeReferencedCollectionBinder.CommitStaged(mongoQ, referencedLookups, referencedStamps, referencedUses);
 
         var cardinality = CreateAggregateCardinality(op, operand, resultType);
 

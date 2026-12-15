@@ -516,8 +516,10 @@ public class QueryProviderGateIncludeTests(TemporaryDatabaseFixture database)
 
         var mql = Assert.Single(logs, l => l.Contains("Executed MQL query"));
 
+        // Only the count crosses into the document: a $count sub-pipeline in the lookup, read back with $arrayElemAt.
         Assert.Contains("\"$lookup\"", mql);
-        Assert.Contains("\"$size\"", mql);
+        Assert.Contains("\"$count\"", mql);
+        Assert.DoesNotContain("\"$size\"", mql);
     }
 
     [Fact]
