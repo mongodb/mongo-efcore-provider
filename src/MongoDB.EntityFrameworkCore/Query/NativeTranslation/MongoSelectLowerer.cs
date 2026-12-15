@@ -278,25 +278,34 @@ internal sealed class MongoSelectLowerer
         var cardinality = select.Cardinality;
         if (cardinality?.Aggregate is { } aggregate)
         {
-            stages.Add(aggregate switch
+            // Any/All only need to know whether a document survived: $limit 1 stops the scan at the first one and the sentinel
+            // $project keeps that document off the wire (presence-only reading never looks at its content).
+            if (aggregate is MongoAggregateOperator.Any or MongoAggregateOperator.All)
             {
-                MongoAggregateOperator.Count or MongoAggregateOperator.LongCount
-                    => new MongoCountStage(BsonValueSerializer.ScalarField),
-                MongoAggregateOperator.Sum
-                    => new MongoGroupAccumulatorStage("$sum", cardinality.Selector!, BsonValueSerializer.ScalarField),
-                MongoAggregateOperator.Min
-                    => new MongoGroupAccumulatorStage("$min", NativeAggregateReadBack.ReductionOperand(select, cardinality),
-                        BsonValueSerializer.ScalarField, NativeAggregateReadBack.ReducesWrappedValue(cardinality)),
-                MongoAggregateOperator.Max
-                    => new MongoGroupAccumulatorStage("$max", NativeAggregateReadBack.ReductionOperand(select, cardinality),
-                        BsonValueSerializer.ScalarField, NativeAggregateReadBack.ReducesWrappedValue(cardinality)),
-                MongoAggregateOperator.Average
-                    => new MongoGroupAccumulatorStage("$avg", cardinality.Selector!, BsonValueSerializer.ScalarField),
-                MongoAggregateOperator.Any or MongoAggregateOperator.All
-                    => new MongoLimitStage(new MongoConstantExpression(1, forSerialization: null)),
-                _ => throw new NativeTranslationNotSupportedException(
-                    $"Unsupported aggregate operator '{aggregate}'.")
-            });
+                stages.Add(new MongoLimitStage(new MongoConstantExpression(1, forSerialization: null)));
+                stages.Add(new MongoProjectStage(
+                    [new MongoProjection(BsonValueSerializer.ScalarField, new MongoConstantExpression(1, forSerialization: null))]));
+            }
+            else
+            {
+                stages.Add(aggregate switch
+                {
+                    MongoAggregateOperator.Count or MongoAggregateOperator.LongCount
+                        => new MongoCountStage(BsonValueSerializer.ScalarField),
+                    MongoAggregateOperator.Sum
+                        => new MongoGroupAccumulatorStage("$sum", cardinality.Selector!, BsonValueSerializer.ScalarField),
+                    MongoAggregateOperator.Min
+                        => new MongoGroupAccumulatorStage("$min", NativeAggregateReadBack.ReductionOperand(select, cardinality),
+                            BsonValueSerializer.ScalarField, NativeAggregateReadBack.ReducesWrappedValue(cardinality)),
+                    MongoAggregateOperator.Max
+                        => new MongoGroupAccumulatorStage("$max", NativeAggregateReadBack.ReductionOperand(select, cardinality),
+                            BsonValueSerializer.ScalarField, NativeAggregateReadBack.ReducesWrappedValue(cardinality)),
+                    MongoAggregateOperator.Average
+                        => new MongoGroupAccumulatorStage("$avg", cardinality.Selector!, BsonValueSerializer.ScalarField),
+                    _ => throw new NativeTranslationNotSupportedException(
+                        $"Unsupported aggregate operator '{aggregate}'.")
+                });
+            }
         }
 
         // Last()/LastOrDefault() with no prior sort: a $group collapses the whole input to its last document,
