@@ -145,6 +145,9 @@ internal sealed partial class MongoExpressionTranslator
         if (ReferencedCollectionResolver?.Invoke(Unwrap(source)) is not { } referenced)
             return null;
 
+        // The aggregate reads the elements.
+        referenced.RecordUse?.Invoke(ReferencedUse.Array);
+
         var body = selector.Body;
         while (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } conversion)
             body = conversion.Operand;

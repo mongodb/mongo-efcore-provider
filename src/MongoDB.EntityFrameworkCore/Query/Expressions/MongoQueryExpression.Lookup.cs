@@ -149,6 +149,20 @@ internal sealed partial class MongoQueryExpression
             return;
         }
 
+        // This instance is dropped below; anything holding it (a size expression) reads the survivor's array.
+        lookup.MergedInto = existing;
+
+        // Another consumer meets the alias. A bare Count/Any consumer only adds its use; anything else reads the array, so the lookup must not shrink.
+        if (lookup.IsCountConsumerLookup && !lookup.IsReadAsArray)
+        {
+            existing.HasCountConsumer |= lookup.HasCountConsumer;
+            existing.HasPresenceConsumer |= lookup.HasPresenceConsumer;
+        }
+        else
+        {
+            existing.IsReadAsArray = true;
+        }
+
         Debug.Assert(
             existing.IsCorrelatedArraySource == lookup.IsCorrelatedArraySource
             && (lookup.IsCorrelatedArraySource

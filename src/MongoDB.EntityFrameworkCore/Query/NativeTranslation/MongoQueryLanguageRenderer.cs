@@ -305,7 +305,8 @@ internal sealed class MongoQueryLanguageRenderer
     /// </remarks>
     private static BsonDocument? TryRenderSizeComparison(MongoBinaryExpression binary)
     {
-        if (binary.Left is not MongoSizeExpression size
+        // A count-shaped lookup holds no array to index into: it renders through $expr.
+        if (binary.Left is not MongoSizeExpression { CountSource: not { RendersAsCount: true } } size
             || binary.Right is not MongoConstantExpression { Value: { } rawThreshold }
             || !TryGetIntegerThreshold(rawThreshold, out var n))
         {

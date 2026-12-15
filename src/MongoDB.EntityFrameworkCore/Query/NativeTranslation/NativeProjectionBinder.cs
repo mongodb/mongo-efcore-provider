@@ -2176,7 +2176,8 @@ internal static class NativeProjectionBinder
                 staged.BareCountStamps.Add(lookupToStamp);
 
             return new MongoExpressionTranslator.ReferencedCollectionSource(
-                LookupExpression.GetLookupAlias(navigation), navigation.TargetEntityType);
+                LookupExpression.GetLookupAlias(navigation), navigation.TargetEntityType, lookupToStamp,
+                use => staged.LookupUses.Add((lookupToStamp!, use)));
         }
 
         // Any other equality between two scalar properties, or a conjunction of them (a GroupJoin on arbitrary or anonymous-type keys, or a model with no navigation): a keyed array lookup built from exactly the properties compared. The subquery
@@ -2455,7 +2456,10 @@ internal static class NativeProjectionBinder
 
         // Staged: a later leaf may still decline the whole projection.
         if (lookupToStamp is not null)
+        {
             staged.BareCountStamps.Add(lookupToStamp);
+            staged.LookupUses.Add((lookupToStamp, MongoExpressionTranslator.ReferencedUse.Count));
+        }
 
         result = sizeExpression;
         return true;

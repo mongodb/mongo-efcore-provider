@@ -535,7 +535,13 @@ internal static class MongoAggregationExpressionRenderer
     // $size over a missing or null array is a server error, so an embedded path is $ifNull-wrapped (count 0, as
     // LINQ answers). A $lookup alias is always an array and keeps the plain form.
     private static BsonValue RenderSize(MongoSizeExpression size, string? elementVariable)
-        => size.NullSafe
+        => size.CountSource is { RendersAsCount: true }
+            // The lookup holds [{ n: <count> }], or [] when nothing matched: that is a count of 0.
+            ? IfNull(
+                new BsonDocument("$arrayElemAt",
+                    new BsonArray { FieldRef(size.FieldName + "." + LookupExpression.CountField, elementVariable), 0 }),
+                0)
+            : size.NullSafe
             ? new BsonDocument("$size",
                 IfNull(FieldRef(size.FieldName, elementVariable), new BsonArray()))
             : new BsonDocument("$size", FieldRef(size.FieldName, elementVariable));
