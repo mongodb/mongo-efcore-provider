@@ -1056,7 +1056,7 @@ BasicTypesEntities.{ "$match" : { "$and" : [{ "Double" : { "$gte" : -1.0 } }, { 
 
         var results = await context.Set<BasicTypesEntity>()
             .Select(b => Math.Round(b.Double - b.Double + 8.5))
-            .ToListAsync();
+            .ToListAsync(TestCancellation.Token);
 
         Assert.NotEmpty(results);
         Assert.All(results, r => Assert.Equal(Math.Round(8.5), r));
