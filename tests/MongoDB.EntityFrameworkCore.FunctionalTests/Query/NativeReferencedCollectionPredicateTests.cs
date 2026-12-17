@@ -22,6 +22,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using MongoDB.Bson;
 using MongoDB.EntityFrameworkCore.Diagnostics;
+using MongoDB.EntityFrameworkCore.Query.NativeTranslation;
 using MongoDB.EntityFrameworkCore.Extensions;
 using MongoDB.EntityFrameworkCore.FunctionalTests.Utilities;
 using MongoDB.EntityFrameworkCore.Infrastructure;
@@ -313,6 +314,23 @@ public class NativeReferencedCollectionPredicateTests(TemporaryDatabaseFixture d
     [Fact]
     public void Where_not_Count_greater_than()
         => Assert3(db => SortedIds(db.Set<Cust>().Where(c => !(c.Orders.Count > 1))), ["A2", "B1", "C0"]);
+
+    // Count > null is false, so its negation keeps every row; inverting to Count <= null would drop them all. The native path cannot prove the
+    // threshold non-null, so it declines rather than answer wrong: NativeOnly refuses, and Native's driver fallback cannot run a cross-collection
+    // query either, so no mode returns rows.
+    [Fact]
+    public void Where_not_Count_greater_than_a_null_threshold_is_refused_rather_than_answered_wrong()
+    {
+        var names = Seed();
+        int? threshold = null;
+        List<string> Run(Ctx db) => SortedIds(db.Set<Cust>().Where(c => !(c.Orders.Count > threshold)));
+
+        using (var nativeOnly = Create(names, MongoQueryProvider.NativeOnly))
+            Assert.Throws<NativeTranslationNotSupportedException>(() => Run(nativeOnly));
+
+        using (var native = Create(names, MongoQueryProvider.Native))
+            Assert.Throws<InvalidOperationException>(() => Run(native));
+    }
 
     [Fact]
     public void Where_not_Count_with_a_parameter_threshold()

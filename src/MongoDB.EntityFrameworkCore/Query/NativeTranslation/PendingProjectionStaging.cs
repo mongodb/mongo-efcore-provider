@@ -45,8 +45,10 @@ internal sealed class PendingProjectionStaging
     /// <summary>Applies <paramref name="uses"/> to their lookups. Call only after every gate has passed.</summary>
     internal static void ApplyUses(IEnumerable<(LookupExpression Lookup, MongoExpressionTranslator.ReferencedUse Use)> uses)
     {
-        foreach (var (lookup, use) in uses)
+        foreach (var (staged, use) in uses)
         {
+            // AddLookup may have dropped the staged instance as a duplicate: the use belongs to the lookup that survived.
+            var lookup = staged.MergedInto ?? staged;
             switch (use)
             {
                 case MongoExpressionTranslator.ReferencedUse.Count:
