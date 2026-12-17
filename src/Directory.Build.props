@@ -2,6 +2,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
 
   <PropertyGroup>
+    <WarningsAsErrors>nullable</WarningsAsErrors>
     <Company>MongoDB Inc.</Company>
     <Copyright>Copyright © 2023-present MongoDB Inc.</Copyright>
     <Authors>MongoDB Inc.</Authors>

@@ -13,10 +13,9 @@
  * limitations under the License.
  */
 
-#nullable disable
-
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -44,14 +43,14 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     private readonly Dictionary<ParameterExpression, CollectionShaperExpression> _collectionShaperMapping = new();
     private readonly Stack<INavigation> _includedNavigations = new();
 
-    private MongoQueryExpression _queryExpression;
+    private MongoQueryExpression _queryExpression = null!;
 
     // Members a MemberInit's bindings assign; set only while its NewExpression is visited.
-    private IReadOnlyCollection<string> _memberInitBindingNames;
+    private IReadOnlyCollection<string>? _memberInitBindingNames;
 
     // Selector body of this Translate() call: lets the bare filtered-count arm tell a bare Count(pred) from one nested
     // in a wrapped projection that declined to Fallback.
-    private Expression _translatedRootExpression;
+    private Expression? _translatedRootExpression;
 
     /// <summary>
     /// Perform translation of the <paramref name="expression" /> that belongs to the
@@ -78,7 +77,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
         _aliasedConstructionMembers.Clear();
         _queryExpression.ReplaceExplicitProjectionAliases(_explicitProjectionAliases);
         _explicitProjectionAliases.Clear();
-        _queryExpression = null;
+        _queryExpression = null!;
         _translatedRootExpression = null;
 
         _projectionMembers.Clear();
@@ -118,7 +117,8 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     }
 
     /// <inheritdoc />
-    public override Expression Visit(Expression expression)
+    [return: NotNullIfNotNull(nameof(expression))]
+    public override Expression? Visit(Expression? expression)
     {
         switch (expression)
         {
@@ -298,7 +298,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
             case BinaryExpression stringConcat
                 when NativeCaseMapping.TryMatchClientStringConcat(stringConcat, out var concatChain, out var concatConstant, out var concatChainIsLeft):
                 return NullPropagatingStringConcat(
-                    Visit(concatChain)!, concatConstant, concatChainIsLeft, stringConcat.Method);
+                    Visit(concatChain)!, concatConstant, concatChainIsLeft, stringConcat.Method!);
 
             // DateTimeOffset.ToString(...): the driver would render the stored sub-document as BSON JSON (EF-217). Bind
             // the receiver and re-apply the call client-side.
@@ -391,7 +391,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// <c>FirstOrDefault</c> leaf staged by the binder, looked up by alias in
     /// <see cref="MongoQueryExpression.CorrelatedReducerLeaves"/>. <paramref name="leaf"/> is unused by the caller.
     /// </summary>
-    private bool TryGetCorrelatedReducerLeaf(Expression expression, out MongoCorrelatedReducerLeaf leaf)
+    private bool TryGetCorrelatedReducerLeaf(Expression expression, [NotNullWhen(true)] out MongoCorrelatedReducerLeaf? leaf)
     {
         leaf = null;
 
@@ -585,7 +585,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
             _ => false
         };
 
-    private static IEntityType ResolveReadSource(Expression source)
+    private static IEntityType? ResolveReadSource(Expression source)
     {
         source = source.RemoveConvert();
         if (source is StructuralTypeShaperExpression { StructuralType: IEntityType entityType })
@@ -601,6 +601,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
         };
 
         return owner != null
+               && navigationName != null
                && ResolveReadSource(owner)?.FindNavigation(navigationName) is { IsCollection: false } navigation
                && navigation.IsEmbedded()
             ? navigation.TargetEntityType
@@ -626,7 +627,8 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
             return !checker._rejected;
         }
 
-        public override Expression Visit(Expression node)
+        [return: NotNullIfNotNull(nameof(node))]
+        public override Expression? Visit(Expression? node)
         {
             if (_rejected || node is null)
             {
@@ -692,7 +694,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
                      && nativeRootShaper.ValueBufferExpression is ProjectionBindingExpression { Index: null } rootBinding:
                 {
                     var entityProj = (EntityProjectionExpression)_queryExpression.GetMappedProjection(
-                        rootBinding.ProjectionMember);
+                        rootBinding.ProjectionMember!);
                     var member = GetCurrentProjectionMember();
                     _projectionMapping[member] = entityProj;
                     return nativeRootShaper.Update(
@@ -714,7 +716,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
                     else
                     {
                         entityProjection = (EntityProjectionExpression)_queryExpression.GetMappedProjection(
-                            projectionBindingExpression.ProjectionMember);
+                            projectionBindingExpression.ProjectionMember!);
                     }
 
                     return structuralTypeShaperExpression.Update(
@@ -723,7 +725,8 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
                 }
 
             case MaterializeCollectionNavigationExpression materializeCollectionNavigationExpression:
-                if (TryBindNativeArrayProjection(materializeCollectionNavigationExpression.Navigation as INavigation, out var arrayShaper))
+                if (materializeCollectionNavigationExpression.Navigation is INavigation materializedNavigation
+                    && TryBindNativeArrayProjection(materializedNavigation, out var arrayShaper))
                 {
                     return arrayShaper;
                 }
@@ -738,7 +741,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
                     // at runtime: the removing visitor later discards this shape for the CollectionShaperExpression.
                     return visited != null && visited.Type != materializeCollectionNavigationExpression.Type
                         ? Expression.Convert(visited, materializeCollectionNavigationExpression.Type)
-                        : visited;
+                        : visited!; // a declined subquery propagates as null (see VisitMethodCall)
                 }
 
                 return base.VisitExtension(materializeCollectionNavigationExpression);
@@ -867,6 +870,10 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
 
     /// <inheritdoc />
     protected override Expression VisitMethodCall(MethodCallExpression methodCallExpression)
+        // A null result means "not bindable here"; callers (see MatchTypes) substitute a default value.
+        => VisitMethodCallOrNull(methodCallExpression)!;
+
+    private Expression? VisitMethodCallOrNull(MethodCallExpression methodCallExpression)
     {
         // A projected element leaf over a cross-document collection (`c.Orders.OrderBy(..).ToList()`, `.FirstOrDefault()`), staged at
         // emit time as a keyed array lookup (NativeProjectionBinder.TryTranslateReferencedElementLeaf). Native route only.
@@ -940,7 +947,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
         {
             var visitedSource = Visit(source);
 
-            StructuralTypeShaperExpression shaperExpression;
+            StructuralTypeShaperExpression? shaperExpression;
             switch (visitedSource)
             {
                 case StructuralTypeShaperExpression shaper:
@@ -976,9 +983,9 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
                 // mapping; ReplaceProjectionMapping only copies it into the query expression at the end of Translate.
                 case ProjectionBindingExpression { Index: null } memberBoundBinding:
                     innerEntityProjection = (EntityProjectionExpression)(
-                        _projectionMapping.TryGetValue(memberBoundBinding.ProjectionMember, out var localEntityProj)
+                        _projectionMapping.TryGetValue(memberBoundBinding.ProjectionMember!, out var localEntityProj)
                             ? localEntityProj
-                            : _queryExpression.GetMappedProjection(memberBoundBinding.ProjectionMember));
+                            : _queryExpression.GetMappedProjection(memberBoundBinding.ProjectionMember!));
                     break;
 
                 case ProjectionBindingExpression innerProjectionBindingExpression:
@@ -994,7 +1001,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
                     throw new InvalidOperationException(CoreStrings.TranslationFailed(methodCallExpression.Print()));
             }
 
-            Expression navigationProjection;
+            Expression? navigationProjection;
             var navigation = _includedNavigations.FirstOrDefault(n => n.Name == memberName);
             if (navigation == null)
             {
@@ -1157,10 +1164,10 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
         }
 
         Expression updatedMethodCallExpression = methodCallExpression.Update(
-            newObject != null ? MatchTypes(newObject, methodCallExpression.Object?.Type) : null,
+            newObject != null ? MatchTypes(newObject, methodCallExpression.Object!.Type) : null,
             newArguments);
 
-        if (newObject?.Type.IsNullableType() == true && !methodCallExpression.Object.Type.IsNullableType())
+        if (newObject?.Type.IsNullableType() == true && !methodCallExpression.Object!.Type.IsNullableType())
         {
             var nullableReturnType = methodCallExpression.Type.MakeNullable();
             if (!methodCallExpression.Type.IsNullableType())
@@ -1193,19 +1200,19 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
                             && _queryExpression.Select.Route != NativeRoute.Projection
             ? GetCurrentProjectionMember()
             : null;
-        Expression firstRegistration = null;
+        Expression? firstRegistration = null;
 
         var newArguments = new Expression[newExpression.Arguments.Count];
         for (var i = 0; i < newArguments.Length; i++)
         {
             var argument = newExpression.Arguments[i];
 
-            if (hasMembers)
+            if (argumentMembers != null)
             {
                 EnterProjectionMember(argumentMembers[i]);
             }
 
-            Expression registrationBefore = null;
+            Expression? registrationBefore = null;
             if (ambientMember != null)
             {
                 _projectionMapping.TryGetValue(ambientMember, out registrationBefore);
@@ -1248,8 +1255,8 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     // reader reads these), when every argument is client-evaluable (ClientLeafChecker), bind each under the member its
     // constructor parameter initializes by name; otherwise null. Also null when a wrapping MemberInit assigns one of
     // those members (`new Dto(x.S) { Name = x.T }`): argument and binding would share a member.
-    private IReadOnlyList<MemberInfo> TryGetConstructorArgumentMembers(
-        NewExpression newExpression, IReadOnlyCollection<string> memberInitBindingNames)
+    private IReadOnlyList<MemberInfo>? TryGetConstructorArgumentMembers(
+        NewExpression newExpression, IReadOnlyCollection<string>? memberInitBindingNames)
         => _queryExpression.Select.Route == NativeRoute.Projection
             ? null
             : TryMatchConstructorArgumentMembers(newExpression, memberInitBindingNames);
@@ -1260,8 +1267,8 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// <paramref name="newExpression"/> must already have the selector parameter replaced by the source shaper. Also asked
     /// by <c>TranslateSelect</c>, which routes a positional-ctor projection holding a client case mapping here.
     /// </summary>
-    internal static IReadOnlyList<MemberInfo> TryMatchConstructorArgumentMembers(
-        NewExpression newExpression, IReadOnlyCollection<string> memberInitBindingNames)
+    internal static IReadOnlyList<MemberInfo>? TryMatchConstructorArgumentMembers(
+        NewExpression newExpression, IReadOnlyCollection<string>? memberInitBindingNames)
     {
         if (newExpression.Constructor is not { } constructor
             || newExpression.Arguments.Count < 2)
@@ -1314,7 +1321,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     protected override Expression VisitMemberInit(MemberInitExpression memberInitExpression)
     {
         _memberInitBindingNames = memberInitExpression.Bindings.Select(b => b.Member.Name).ToHashSet();
-        Expression newExpression;
+        Expression? newExpression;
         try
         {
             newExpression = Visit(memberInitExpression.NewExpression);
@@ -1352,7 +1359,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     {
         var innerExpression = Visit(memberExpression.Expression);
 
-        StructuralTypeShaperExpression shaperExpression;
+        StructuralTypeShaperExpression? shaperExpression;
         switch (innerExpression)
         {
             case StructuralTypeShaperExpression shaper:
@@ -1383,7 +1390,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
             // member access fall through.
             case ProjectionBindingExpression innerProjectionBindingExpression:
                 innerEntityProjection = (EntityProjectionExpression)_queryExpression.Projection[
-                    innerProjectionBindingExpression.Index.Value].Expression;
+                    innerProjectionBindingExpression.Index!.Value].Expression;
                 break;
 
             case UnaryExpression unaryExpression:
@@ -1423,10 +1430,10 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
                 throw new InvalidOperationException(CoreStrings.TranslationFailed(memberExpression.Print()));
         }
 
-        Expression NullSafeUpdate(Expression expression)
+        Expression NullSafeUpdate(Expression? expression)
         {
             Expression updatedMemberExpression = memberExpression.Update(
-                expression != null ? MatchTypes(expression, memberExpression.Expression.Type) : expression);
+                expression != null ? MatchTypes(expression, memberExpression.Expression!.Type) : expression);
 
             if (expression?.Type.IsNullableType() == true)
             {
@@ -1483,7 +1490,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// </remarks>
     private bool TryBindNativeArrayProjection(
         INavigation candidateNavigation,
-        out Expression arrayShaper)
+        [NotNullWhen(true)] out Expression? arrayShaper)
     {
         arrayShaper = null;
 
@@ -1670,7 +1677,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// <see cref="ArgumentException"/>).
     /// </remarks>
     private static bool TryRebuildAsEnumerableSource(
-        MethodInfo method, Expression visitedSource, Expression originalSource, out Expression enumerableSource)
+        MethodInfo method, Expression? visitedSource, Expression originalSource, [NotNullWhen(true)] out Expression? enumerableSource)
     {
         enumerableSource = null;
 
@@ -1700,7 +1707,7 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// <see cref="CollectionShaperExpression"/> through anything else). Read-only: no <see cref="Visit"/> calls, so no
     /// double-registration hazard.
     /// </summary>
-    private static bool IsReachableThroughArithmeticSpine(Expression root, MethodCallExpression target)
+    private static bool IsReachableThroughArithmeticSpine(Expression? root, MethodCallExpression target)
     {
         if (ReferenceEquals(root, target))
         {
@@ -1814,17 +1821,17 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
 
     private static readonly MethodInfo GetParameterValueMethodInfo
         = typeof(MongoProjectionBindingExpressionVisitor)
-            .GetTypeInfo().GetDeclaredMethod(nameof(GetParameterValue));
+            .GetTypeInfo().GetDeclaredMethod(nameof(GetParameterValue))!;
 
 #if EF8 || EF9
     private static T GetParameterValue<T>(
         QueryContext queryContext,
         string parameterName)
-        => (T)queryContext.ParameterValues[parameterName];
+        => (T)queryContext.ParameterValues[parameterName]!;
 #else
     private static T GetParameterValue<T>(
         QueryContext queryContext,
         string parameterName)
-        => (T)queryContext.Parameters[parameterName];
+        => (T)queryContext.Parameters[parameterName]!;
 #endif
 }

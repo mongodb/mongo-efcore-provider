@@ -685,10 +685,10 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
     /// reads from. Returns false for shapes it doesn't recognize, so the caller falls back to default
     /// translation (and the original driver error).
     /// </summary>
-    private bool TryResolveDateTimeOffsetElementAccess(Expression expression, out Expression doc, out string elementName)
+    private bool TryResolveDateTimeOffsetElementAccess(Expression expression, [NotNullWhen(true)] out Expression? doc, [NotNullWhen(true)] out string? elementName)
     {
-        doc = null!;
-        elementName = null!;
+        doc = null;
+        elementName = null;
 
         if (expression is MemberExpression { Member.Name: "Value" } valueMember
             && Nullable.GetUnderlyingType(valueMember.Expression!.Type) == typeof(DateTimeOffset))
@@ -1147,9 +1147,9 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
     /// <c>b.Posts.Count</c>) into <c>Enumerable.Count</c> over a <c>??</c>-normalized array read, because the
     /// driver renders a bare Count as <c>$size</c>, which throws on a missing or null array.
     /// </summary>
-    private bool TryRewriteEmbeddedCollectionNavigationCount(MethodCallExpression node, out Expression result)
+    private bool TryRewriteEmbeddedCollectionNavigationCount(MethodCallExpression node, [NotNullWhen(true)] out Expression? result)
     {
-        result = null!;
+        result = null;
 
         if (!IsBareQueryableCount(node))
         {
@@ -1350,9 +1350,9 @@ internal sealed partial class MongoEFToLinqTranslatingExpressionVisitor : System
                && d == typeof(Queryable);
     }
 
-    private bool TryRewriteCollectionNavigationCount(MethodCallExpression node, out Expression result)
+    private bool TryRewriteCollectionNavigationCount(MethodCallExpression node, [NotNullWhen(true)] out Expression? result)
     {
-        result = null!;
+        result = null;
 
         if (!IsBareQueryableCount(node))
         {
