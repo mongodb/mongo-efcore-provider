@@ -424,6 +424,28 @@ public class MongoExpressionNegatorTests
         Assert.IsType<MongoSizeExpression>(inverted.Left);
     }
 
+    // Inverting a relational operator is exact only for a threshold that can never be null: Count > null is false in C#, so its negation keeps the
+    // row, but the inverted Count <= null is false in MQL and would drop it.
+    [Fact]
+    public void Lookup_size_comparison_against_a_possibly_null_threshold_declines_to_invert()
+    {
+        var nullThreshold = new MongoBinaryExpression(MongoBinaryOperator.GreaterThan, LookupSize(), new MongoConstantExpression(null, null));
+        var fieldThreshold = new MongoBinaryExpression(
+            MongoBinaryOperator.GreaterThan, LookupSize(), new MongoFieldExpression(GetPostProperty(nameof(Post.Flag)), "Flag"));
+
+        Assert.False(MongoExpressionNegator.TryNegate(nullThreshold, out _));
+        Assert.False(MongoExpressionNegator.TryNegate(fieldThreshold, out _));
+    }
+
+    [Fact]
+    public void Lookup_size_equality_against_a_possibly_null_threshold_still_inverts()
+    {
+        var comparison = new MongoBinaryExpression(MongoBinaryOperator.Equal, LookupSize(), new MongoConstantExpression(null, null));
+
+        Assert.True(MongoExpressionNegator.TryNegate(comparison, out var negated));
+        Assert.Equal(MongoBinaryOperator.NotEqual, Assert.IsType<MongoBinaryExpression>(negated).Operator);
+    }
+
     [Fact]
     public void Lookup_size_comparisons_inside_a_junction_invert_under_De_Morgan()
     {
