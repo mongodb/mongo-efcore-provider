@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using MongoDB.EntityFrameworkCore.Query.Expressions;
 
@@ -109,9 +110,22 @@ internal static class MongoExpressionNegator
         {
             MongoBinaryExpression { Operator: MongoBinaryOperator.AndAlso or MongoBinaryOperator.OrElse } junction
                 => IsNegatable(junction.Left) && IsNegatable(junction.Right),
-            MongoBinaryExpression { Left: MongoSizeExpression { CountSource: not null } } => true,
+            MongoBinaryExpression { Left: MongoSizeExpression { CountSource: not null } } sizeComparison
+                => IsInvertibleSizeComparison(sizeComparison),
             _ => MongoQueryLanguageRenderer.IsQueryDialectRenderable(node)
         };
+
+    // Inverting a relational operator is the exact complement only when both sides are never null: a count is never null, so the threshold
+    // must be provably non-null too. With a null threshold C# says Count > null is false so its negation keeps the row, whereas the inverted
+    // Count <= null is false in MQL and drops it. $eq/$ne partition every value, so they invert exactly whatever the right side is.
+    private static bool IsInvertibleSizeComparison(MongoBinaryExpression comparison)
+        => comparison.Operator is MongoBinaryOperator.Equal or MongoBinaryOperator.NotEqual
+           || comparison.Right switch
+           {
+               MongoConstantExpression { Value: not null } => true,
+               MongoParameterExpression { ValueType: { } valueType } => valueType.IsValueType && Nullable.GetUnderlyingType(valueType) is null,
+               _ => false
+           };
 
     /// <summary>
     /// <c>$eq</c>/<c>$ne</c> are inverted, relational operators <c>$not</c>-wrapped, anything else declines. Applies no
