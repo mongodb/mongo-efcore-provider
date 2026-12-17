@@ -21,6 +21,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using MongoDB.Bson;
+using MongoDB.EntityFrameworkCore.Diagnostics;
+using MongoDB.EntityFrameworkCore.Query.NativeTranslation;
 using MongoDB.EntityFrameworkCore.Extensions;
 using MongoDB.EntityFrameworkCore.FunctionalTests.Utilities;
 using MongoDB.EntityFrameworkCore.Infrastructure;
@@ -222,6 +224,155 @@ public class NativeReferencedCollectionPredicateTests(TemporaryDatabaseFixture d
                 .Select(c => new { c.Id, Ne = c.Orders.Count(o => o.Labels == ne), Red = c.Orders.Count(o => o.Labels == red) })
                 .AsEnumerable().Select(r => $"{r.Id}:{r.Ne}:{r.Red}").ToList(),
             ["A1:0:1", "A2:0:0", "B1:0:0", "C0:0:0"]);
+    }
+
+    // What the lookup brings back depends on what reads it: a bare Count only needs the count and a bare Any one id, whereas
+    // anything that reads the elements keeps the whole array. Results are checked on every shape; the MQL pins the cheap forms.
+    private (List<string> Rows, string Mql) RunNativeOnly(Func<Ctx, List<string>> query)
+    {
+        var names = Seed();
+        var (loggerFactory, spy) = Utilities.SpyLoggerProvider.Create();
+        var options = new DbContextOptionsBuilder<Ctx>()
+            .UseMongoDB(database.Client, database.MongoDatabase.DatabaseNamespace.DatabaseName, o => o.UseQueryProvider(MongoQueryProvider.NativeOnly))
+            .ReplaceService<IModelCacheKeyFactory, UniqueModelCacheKeyFactory>()
+            .UseLoggerFactory(loggerFactory)
+            .EnableSensitiveDataLogging()
+            .ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning))
+            .Options;
+        using var db = new Ctx(options, names);
+        var rows = query(db);
+        return (rows, spy.GetLogMessageByEventId(MongoEventId.ExecutedMqlQuery)!);
+    }
+
+    [Fact]
+    public void A_lookup_only_Count_reads_returns_the_count_not_the_orders()
+    {
+        var (rows, mql) = RunNativeOnly(db => Ids(db.Set<Cust>().Where(c => c.Orders.Count > 1).OrderBy(c => c.Id)));
+
+        Assert.Equal(["A1"], rows);
+        Assert.Contains("\"pipeline\" : [{ \"$count\" : \"n\" }]", mql);
+    }
+
+    [Fact]
+    public void A_projected_Count_returns_the_count_not_the_orders()
+    {
+        var (rows, mql) = RunNativeOnly(db => db.Set<Cust>().OrderBy(c => c.Id).Select(c => new { c.Id, N = c.Orders.Count() }).AsEnumerable()
+            .Select(x => $"{x.Id}:{x.N}").ToList());
+
+        Assert.Equal(["A1:3", "A2:1", "B1:1", "C0:0"], rows);
+        Assert.Contains("$count", mql);
+    }
+
+    [Fact]
+    public void A_lookup_only_a_bare_Any_reads_returns_one_id()
+    {
+        var (rows, mql) = RunNativeOnly(db => Ids(db.Set<Cust>().Where(c => c.Orders.Any()).OrderBy(c => c.Id)));
+
+        Assert.Equal(["A1", "A2", "B1"], rows);
+        Assert.Contains("\"pipeline\" : [{ \"$limit\" : 1 }, { \"$project\" : { \"_id\" : 1 } }]", mql);
+        Assert.DoesNotContain("$count", mql);
+    }
+
+    [Fact]
+    public void A_negated_bare_Any_keeps_the_empty_group()
+    {
+        var (rows, mql) = RunNativeOnly(db => Ids(db.Set<Cust>().Where(c => !c.Orders.Any()).OrderBy(c => c.Id)));
+
+        Assert.Equal(["C0"], rows);
+        Assert.Contains("\"$limit\" : 1", mql);
+    }
+
+    [Fact]
+    public void Count_and_Any_of_one_navigation_share_a_count_lookup()
+    {
+        var (rows, mql) = RunNativeOnly(db => Ids(db.Set<Cust>().Where(c => c.Orders.Any() && c.Orders.Count < 3).OrderBy(c => c.Id)));
+
+        Assert.Equal(["A2", "B1"], rows);
+        Assert.Contains("$count", mql);
+    }
+
+    [Fact]
+    public void A_Count_beside_an_aggregate_over_the_elements_keeps_the_whole_array()
+    {
+        var (rows, mql) = RunNativeOnly(db => Ids(db.Set<Cust>().Where(c => c.Orders.Count > 0 && c.Orders.Sum(o => o.Total) > 100).OrderBy(c => c.Id)));
+
+        Assert.Equal(["A1", "A2"], rows);
+        Assert.DoesNotContain("$count", mql);
+    }
+
+    [Fact]
+    public void A_bare_Any_beside_Any_with_a_predicate_keeps_the_whole_array()
+    {
+        var (rows, mql) = RunNativeOnly(db => Ids(db.Set<Cust>().Where(c => c.Orders.Any() && c.Orders.Any(o => o.Total > 100)).OrderBy(c => c.Id)));
+
+        Assert.Equal(["A1", "A2"], rows);
+        Assert.DoesNotContain("\"$limit\" : 1", mql);
+    }
+
+    // A count-shaped or presence-shaped lookup has no array to index or wrap: negating it must still translate and answer exactly. NativeOnly and
+    // Native must answer; DriverLinq may refuse (Assert3).
+    [Fact]
+    public void Where_not_Count_greater_than()
+        => Assert3(db => SortedIds(db.Set<Cust>().Where(c => !(c.Orders.Count > 1))), ["A2", "B1", "C0"]);
+
+    // Count > null is false, so its negation keeps every row; inverting to Count <= null would drop them all. The native path cannot prove the
+    // threshold non-null, so it declines rather than answer wrong: NativeOnly refuses, and Native's driver fallback cannot run a cross-collection
+    // query either, so no mode returns rows.
+    [Fact]
+    public void Where_not_Count_greater_than_a_null_threshold_is_refused_rather_than_answered_wrong()
+    {
+        var names = Seed();
+        int? threshold = null;
+        List<string> Run(Ctx db) => SortedIds(db.Set<Cust>().Where(c => !(c.Orders.Count > threshold)));
+
+        using (var nativeOnly = Create(names, MongoQueryProvider.NativeOnly))
+            Assert.Throws<NativeTranslationNotSupportedException>(() => Run(nativeOnly));
+
+        using (var native = Create(names, MongoQueryProvider.Native))
+            Assert.Throws<InvalidOperationException>(() => Run(native));
+    }
+
+    [Fact]
+    public void Where_not_Count_with_a_parameter_threshold()
+    {
+        var threshold = 1;
+        Assert3(db => SortedIds(db.Set<Cust>().Where(c => !(c.Orders.Count > threshold))), ["A2", "B1", "C0"]);
+    }
+
+    [Fact]
+    public void Where_not_Any_after_an_OrderBy_Count()
+        => Assert3(db => Ids(db.Set<Cust>().OrderBy(c => c.Orders.Count()).ThenBy(c => c.Id).Where(c => !c.Orders.Any())), ["C0"]);
+
+    [Fact]
+    public void Where_Count_positive_and_not_Any_is_empty()
+        => Assert3(db => SortedIds(db.Set<Cust>().Where(c => c.Orders.Count > 0 && !c.Orders.Any())), []);
+
+    [Fact]
+    public void Where_not_Count_or_Any()
+        => Assert3(db => SortedIds(db.Set<Cust>().Where(c => !(c.Orders.Count > 2 || c.Orders.Any(o => o.Total > 650)))), ["B1", "C0"]);
+
+    [Fact]
+    public void Where_LongCount()
+        => Assert3(db => SortedIds(db.Set<Cust>().Where(c => c.Orders.LongCount() > 1)), ["A1"]);
+
+    [Fact]
+    public void Where_Count_equals_zero_or_greater_than_two()
+        => Assert3(db => SortedIds(db.Set<Cust>().Where(c => c.Orders.Count == 0 || c.Orders.Count > 2)), ["A1", "C0"]);
+
+    [Fact]
+    public void OrderBy_Count_then_id()
+        => Assert3(db => Ids(db.Set<Cust>().OrderBy(c => c.Orders.Count()).ThenBy(c => c.Id)), ["C0", "A2", "B1", "A1"]);
+
+    [Fact]
+    public void Include_with_a_Count_filter_keeps_the_orders()
+    {
+        var names = Seed();
+        using var db = Create(names, MongoQueryProvider.NativeOnly);
+        var rows = db.Set<Cust>().Include(c => c.Orders).Where(c => c.Orders.Count > 1).ToList();
+
+        var cust = Assert.Single(rows);
+        Assert.Equal("A1", cust.Id);
+        Assert.Equal([1, 2, 3], cust.Orders.Select(o => o.Id).OrderBy(i => i));
     }
 
     private Ctx Create(string[] names, MongoQueryProvider mode)

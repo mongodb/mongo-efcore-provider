@@ -43,10 +43,10 @@ internal static class NativeReferencedCollectionBinder
         [NotNullWhen(true)] out MongoExpression? result)
     {
         result = null;
-        if (!TryTranslate(mongoQ, outerParameter, body, valueMode: false, out var node, out var lookups, out var stamps))
+        if (!TryTranslate(mongoQ, outerParameter, body, valueMode: false, out var node, out var lookups, out var stamps, out var uses))
             return false;
 
-        Commit(mongoQ, lookups, stamps);
+        Commit(mongoQ, lookups, stamps, uses);
         mongoQ.Select.MarkReferenceCollectionCountPredicateConfirmed();
         result = node;
         return true;
@@ -63,13 +63,13 @@ internal static class NativeReferencedCollectionBinder
         [NotNullWhen(true)] out MongoExpression? key)
     {
         key = null;
-        if (!TryTranslate(mongoQ, outerParameter, body, valueMode: true, out var node, out var lookups, out var stamps)
+        if (!TryTranslate(mongoQ, outerParameter, body, valueMode: true, out var node, out var lookups, out var stamps, out var uses)
             || !StoredOrdering.SortKeyPreservesClrOrdering(node))
         {
             return false;
         }
 
-        Commit(mongoQ, lookups, stamps);
+        Commit(mongoQ, lookups, stamps, uses);
         mongoQ.Select.DeferTrailingSortPastConfirmedJoin();
         mongoQ.Select.MarkReferenceCollectionCountPredicateConfirmed();
         key = node;
@@ -88,12 +88,17 @@ internal static class NativeReferencedCollectionBinder
         Expression body,
         [NotNullWhen(true)] out MongoExpression? operand,
         out List<LookupExpression> lookups,
-        out List<LookupExpression> stamps)
-        => TryTranslate(mongoQ, outerParameter, body, valueMode: true, out operand, out lookups, out stamps);
+        out List<LookupExpression> stamps,
+        out List<(LookupExpression Lookup, MongoExpressionTranslator.ReferencedUse Use)> uses)
+        => TryTranslate(mongoQ, outerParameter, body, valueMode: true, out operand, out lookups, out stamps, out uses);
 
     /// <summary>Commits the lookups a successful <see cref="TryTranslateAggregateOperand"/> staged.</summary>
-    internal static void CommitStaged(MongoQueryExpression mongoQ, List<LookupExpression> lookups, List<LookupExpression> stamps)
-        => Commit(mongoQ, lookups, stamps);
+    internal static void CommitStaged(
+        MongoQueryExpression mongoQ,
+        List<LookupExpression> lookups,
+        List<LookupExpression> stamps,
+        List<(LookupExpression Lookup, MongoExpressionTranslator.ReferencedUse Use)> uses)
+        => Commit(mongoQ, lookups, stamps, uses);
 
     private static bool TryTranslate(
         MongoQueryExpression mongoQ,
@@ -102,12 +107,14 @@ internal static class NativeReferencedCollectionBinder
         bool valueMode,
         [NotNullWhen(true)] out MongoExpression? node,
         out List<LookupExpression> lookups,
-        out List<LookupExpression> stamps)
+        out List<LookupExpression> stamps,
+        out List<(LookupExpression Lookup, MongoExpressionTranslator.ReferencedUse Use)> uses)
     {
         node = null;
         var staging = new PendingProjectionStaging();
         lookups = staging.Lookups;
         stamps = staging.BareCountStamps;
+        uses = staging.LookupUses;
 
         // Only the plain root scan: after a terminal operator or over a join scope the lowering has no place for the flip.
         if (mongoQ.Select.HasTerminalOperator || mongoQ.Select.JoinScope is not null)
@@ -134,7 +141,11 @@ internal static class NativeReferencedCollectionBinder
         return translated && node is not null && resolvedAny;
     }
 
-    private static void Commit(MongoQueryExpression mongoQ, List<LookupExpression> lookups, List<LookupExpression> stamps)
+    private static void Commit(
+        MongoQueryExpression mongoQ,
+        List<LookupExpression> lookups,
+        List<LookupExpression> stamps,
+        List<(LookupExpression Lookup, MongoExpressionTranslator.ReferencedUse Use)> uses)
     {
         // Whole-array sources: a later filtered or paged Include of the same navigation is rerouted instead of merged into them.
         foreach (var stamp in stamps)
@@ -142,5 +153,7 @@ internal static class NativeReferencedCollectionBinder
 
         foreach (var lookup in lookups)
             mongoQ.AddLookup(lookup);
+
+        PendingProjectionStaging.ApplyUses(uses);
     }
 }

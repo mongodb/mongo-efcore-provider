@@ -845,14 +845,20 @@ internal static class NativeCorrelationMatcher
         result = null;
         lookupToStamp = null;
 
+        // A fresh lookup is a candidate to shrink; whether it does depends on the uses recorded against it at commit.
         if (!TryStageNativeCollectionLookup(
-                mongoQ, new LookupExpression(navigation) { InjectAfterRoot = true }, pendingLookups, out var stagedLookup))
+                mongoQ,
+                new LookupExpression(navigation) { InjectAfterRoot = true, IsCountConsumerLookup = true },
+                pendingLookups,
+                out var stagedLookup))
         {
             return false;
         }
 
+        // What the caller reads of the array (its use) is recorded by the caller at its commit point, not here: this lookup may be one an
+        // earlier operator already registered, and a recognizer must not change it and then decline.
         lookupToStamp = stagedLookup;
-        result = new MongoSizeExpression(LookupExpression.GetLookupAlias(navigation), resultType);
+        result = new MongoSizeExpression(LookupExpression.GetLookupAlias(navigation), resultType, nullSafe: false, countSource: stagedLookup);
         return true;
     }
 

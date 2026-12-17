@@ -443,7 +443,7 @@ internal sealed partial class MongoExpressionTranslator
     /// Walks the first <paramref name="hopCount"/> hop names as embedded single-reference navigations, appending each
     /// containing element name to <paramref name="segments"/> and advancing <paramref name="scopeType"/>. Declines
     /// cross-collection and collection intermediates (a leaf under an array has no single dotted path; see
-    /// <see cref="TryResolveOwnedCollectionPath"/>).
+    /// <see cref="TryResolveOwnedCollectionPath(Expression, out string?, out IEntityType?, out bool)"/>).
     /// </summary>
     private static bool TryWalkEmbeddedReferenceHops(
         List<string> names, int hopCount, ref IEntityType scopeType, List<string> segments)
@@ -579,9 +579,25 @@ internal sealed partial class MongoExpressionTranslator
         [NotNullWhen(true)] out string? arrayPath,
         [NotNullWhen(true)] out IEntityType? elementType,
         out bool isOuter)
+        => TryResolveOwnedCollectionPath(source, out arrayPath, out elementType, out isOuter, out _, ReferencedUse.Array);
+
+    /// <param name="source">The collection expression to resolve.</param>
+    /// <param name="arrayPath">The dotted path of the array in the document, or for a referenced collection its <c>$lookup</c> alias.</param>
+    /// <param name="elementType">The entity type of the array elements.</param>
+    /// <param name="isOuter">Whether the array is rooted at an outer scope.</param>
+    /// <param name="referencedLookup">The navigation's <c>$lookup</c> when the source is a referenced collection, whose shape <paramref name="use"/> describes.</param>
+    /// <param name="use">What the caller reads of a referenced collection's array: only a bare count or presence test lets the lookup shrink.</param>
+    private bool TryResolveOwnedCollectionPath(
+        Expression source,
+        [NotNullWhen(true)] out string? arrayPath,
+        [NotNullWhen(true)] out IEntityType? elementType,
+        out bool isOuter,
+        out LookupExpression? referencedLookup,
+        ReferencedUse use)
     {
         arrayPath = null;
         elementType = null;
+        referencedLookup = null;
 
         // A correlated subquery over another collection, staged as a root-level $lookup array by the binder.
         if (ReferencedCollectionResolver?.Invoke(source) is { } referenced)
@@ -589,6 +605,10 @@ internal sealed partial class MongoExpressionTranslator
             arrayPath = referenced.ArrayPath;
             elementType = referenced.ElementType;
             isOuter = false;
+            referencedLookup = referenced.Lookup;
+            // Recorded with the binder's staging and applied at its commit, never on a lookup that may already be registered.
+            referenced.RecordUse?.Invoke(use);
+
             return true;
         }
 

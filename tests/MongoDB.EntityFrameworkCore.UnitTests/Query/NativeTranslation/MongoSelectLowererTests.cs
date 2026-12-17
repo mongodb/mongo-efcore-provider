@@ -875,6 +875,42 @@ public class MongoSelectLowererTests
     }
 
     [Fact]
+    public void Count_lowers_to_a_single_count_stage()
+    {
+        var query = TestSelect();
+        query.Select.Cardinality = MongoCardinality.ForAggregate(
+            MongoAggregateOperator.Count, selector: null, MongoEmptyAggregateBehavior.DefaultValue,
+            emptyValue: 0, typeof(int), presenceOnly: false, presentValue: null);
+
+        var stages = new MongoSelectLowerer().Lower(query);
+
+        Assert.Collection(stages, s => Assert.IsType<MongoCountStage>(s));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Any_and_All_lower_to_limit_one_then_a_sentinel_only_project(bool isAny)
+    {
+        var op = isAny ? MongoAggregateOperator.Any : MongoAggregateOperator.All;
+        var query = TestSelect();
+        query.Select.Cardinality = MongoCardinality.ForAggregate(
+            op, selector: null, MongoEmptyAggregateBehavior.DefaultValue,
+            emptyValue: !isAny, typeof(bool), presenceOnly: true, presentValue: isAny);
+
+        var stages = new MongoSelectLowerer().Lower(query);
+
+        // $limit 1 stops the scan at the first survivor; the trailing $project returns a sentinel, not the document.
+        Assert.Collection(stages,
+            s => Assert.Equal(1, ((MongoConstantExpression)Assert.IsType<MongoLimitStage>(s).Limit).Value),
+            s =>
+            {
+                var project = Assert.IsType<MongoProjectStage>(s);
+                Assert.Equal(BsonValueSerializer.ScalarField, Assert.Single(project.Projections).Alias);
+            });
+    }
+
+    [Fact]
     public void Computed_sort_key_lowers_to_set_sort_unset()
     {
         var query = TestSelect();

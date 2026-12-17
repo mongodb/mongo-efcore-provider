@@ -234,7 +234,8 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
 
         // Flagged so the EF-to-driver translator injects it right after the root source, before downstream stages that
         // read the _lookup_<Nav> array.
-        var lookup = new LookupExpression(navigation) { InjectAfterRoot = true };
+        // A bare Count reads only the count, which the native renderer may bring back instead of the array (the bridge always reads the plain array).
+        var lookup = new LookupExpression(navigation) { InjectAfterRoot = true, IsCountConsumerLookup = true, HasCountConsumer = true };
         _queryExpression.AddLookup(lookup);
 
         // Keeping a plain MethodCallExpression in the mapping leaves the projection push-down-able

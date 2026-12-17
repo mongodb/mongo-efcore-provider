@@ -94,8 +94,15 @@ Scope, joins, grouping:
   values is read into a `List<T>` of entities (`TryStreamEntityCollection`, `MongoEntityListSerializer`); a tracked query's elements are remapped to the
   instances the state manager tracks (`CanonicalList`). An element that includes a collection reads it from the `_lookup_<Nav>` array inside the element
   (`BuildRootEntityReader(readIncludedCollections: true)`), like a ThenInclude collection.
+- **A navigation `$lookup` shrinks only when nothing reads its elements** (`LookupExpression.RendersAsCount`/`RendersAsPresence`, native renderer only; the
+  driver-LINQ bridge always sees the plain array). A bare `Count` reads `[{n}]` from a `$count` sub-pipeline, a bare `Any` reads `$size >= 1` over a
+  `$limit 1` + `_id` sub-pipeline, and a lookup both read is count-shaped. Every reader of the array that needs elements (Include, `Sum`/`Min`/`Max`/`Average`,
+  `Any(pred)`, a projected list) must record `ReferencedUse.Array` or register through `AddLookup` (which sets `IsReadAsArray` and points a dropped duplicate at
+  the survivor via `MergedInto`); a reader that forgets reads `[{n}]` as its elements. Uses are recorded in `PendingProjectionStaging.LookupUses` and applied at
+  commit, never on a lookup an earlier operator registered. Negation of a lookup size comparison does not depend on the query dialect (`IsNegatable`): a
+  count-shaped lookup has no `$exists` form and renders through `$expr`.
 - **Lookups no shaper reads do not block streaming** (`IsUnreadLookup`): an explicit join (`ForceUnwind`) whose navigation the shaper does not include, the
-  unfiltered array behind a `Count` (`IsBareCountSizeSource`) and a correlated keyed array only a predicate uses. A join lookup whose navigation IS included
+  array behind a `Count` (`IsBareCountSizeSource`; count- or presence-shaped, see above) and a correlated keyed array only a predicate uses. A join lookup whose navigation IS included
   (two ThenIncludes through one type: `_lookup_Leaf`, `_lookup_Leaf_1`) is not skipped, because the reader would fill both branches from one array. A
   collection Include renamed to leave its plain alias to such an array (`RenamedToAvoidJoinCollision`) is read from the alias it was given
   (`GetStreamingCollectionAliases`); filtered, paged and discriminator-narrowed Includes only change which elements the array holds.

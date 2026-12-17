@@ -145,6 +145,9 @@ internal sealed partial class MongoExpressionTranslator
         if (ReferencedCollectionResolver?.Invoke(Unwrap(source)) is not { } referenced)
             return null;
 
+        // The aggregate reads the elements.
+        referenced.RecordUse?.Invoke(ReferencedUse.Array);
+
         var body = selector.Body;
         while (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } conversion)
             body = conversion.Operand;
@@ -240,7 +243,7 @@ internal sealed partial class MongoExpressionTranslator
     /// <remarks>
     /// Must stay pure: <see cref="TranslateComparison"/> can call it twice per query. Name-based matching is safe
     /// against a mapped scalar named <c>Count</c> because every match is gated on
-    /// <see cref="TryResolveOwnedCollectionPath"/>.
+    /// <see cref="TryResolveOwnedCollectionPath(Expression, out string?, out IEntityType?, out bool)"/>.
     /// </remarks>
     internal static bool TryMatchCountExpression(
         Expression node,
