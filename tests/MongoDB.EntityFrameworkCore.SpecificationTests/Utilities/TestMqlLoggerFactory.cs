@@ -330,8 +330,13 @@ public class TestMqlLoggerFactory : ListLoggerFactory
                         .Select(i => (CollectionNamespace)i.Value).First().CollectionName;
 
                     var mql = structure.Where(i => i.Key == "queryMql").Select(i => (string)i.Value).First();
+                    var options = structure.Where(i => i.Key == "queryOptions").Select(i => (string)i.Value).FirstOrDefault();
 
-                    MqlStatements.Add($"{collectionName}.{mql}");
+                    // Aggregate options (the query tags' comment) go on their own line so they can't be read as a stage.
+                    MqlStatements.Add(
+                        string.IsNullOrEmpty(options)
+                            ? $"{collectionName}.{mql}"
+                            : $"{collectionName}.{mql}{Environment.NewLine}Options: {options.TrimStart(',', ' ')}");
                 }
             }
 

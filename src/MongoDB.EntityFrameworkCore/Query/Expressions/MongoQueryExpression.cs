@@ -56,6 +56,12 @@ internal sealed partial class MongoQueryExpression : Expression
     /// </summary>
     public Expression? CapturedExpression { get; set; }
 
+    /// <summary>
+    /// The query tags (from <c>TagWith</c> and <c>TagWithCallSite</c>), sent to the server as the aggregate command's
+    /// <c>comment</c>. Empty when the query has no tags.
+    /// </summary>
+    public IReadOnlyList<string> Tags { get; set; } = [];
+
     /// <inheritdoc />
     public override Type Type
         => typeof(object);
