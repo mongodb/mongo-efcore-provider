@@ -27,7 +27,7 @@ using MongoDB.EntityFrameworkCore.Storage;
 
 namespace MongoDB.EntityFrameworkCore.Diagnostics;
 
-using MqlQueryEventDefinition = EventDefinition<string, CollectionNamespace, string>;
+using MqlQueryEventDefinition = EventDefinition<string, CollectionNamespace, string, string>;
 
 /// <summary>
 /// MongoDB-specific logging extensions.
@@ -37,13 +37,26 @@ internal static class MongoLoggerExtensions
     internal static void ExecutedMqlQuery(
         this IDiagnosticsLogger<DbLoggerCategory.Database.Command> diagnostics,
         MongoExecutableQuery mongoExecutableQuery)
-        => ExecutedMqlQuery(diagnostics, mongoExecutableQuery.CollectionNamespace, mongoExecutableQuery.Provider.LoggedStages);
+        => ExecutedMqlQuery(
+            diagnostics,
+            mongoExecutableQuery.CollectionNamespace,
+            mongoExecutableQuery.Provider.LoggedStages,
+            mongoExecutableQuery.AggregateOptions?.Comment);
 
     public static void ExecutedMqlQuery(
         this IDiagnosticsLogger<DbLoggerCategory.Database.Command> diagnostics,
         CollectionNamespace collectionNamespace,
         BsonDocument[]? loggedStages)
+        => ExecutedMqlQuery(diagnostics, collectionNamespace, loggedStages, comment: null);
+
+    public static void ExecutedMqlQuery(
+        this IDiagnosticsLogger<DbLoggerCategory.Database.Command> diagnostics,
+        CollectionNamespace collectionNamespace,
+        BsonDocument[]? loggedStages,
+        BsonValue? comment)
     {
+        var queryComment = comment?.ToString();
+
         var definition = LogExecutedMqlQuery(diagnostics);
 
         if (diagnostics.ShouldLog(definition))
@@ -57,7 +70,8 @@ internal static class MongoLoggerExtensions
                 diagnostics,
                 Environment.NewLine,
                 collectionNamespace,
-                mql);
+                mql,
+                QueryOptionsToMql(queryComment));
         }
 
         if (diagnostics.NeedsEventData(definition, out var diagnosticSourceEnabled, out var simpleLogEnabled))
@@ -67,6 +81,7 @@ internal static class MongoLoggerExtensions
                 ExecutedMqlQuery,
                 collectionNamespace,
                 LoggedStagesToMql(loggedStages),
+                queryComment,
                 diagnostics.ShouldLogSensitiveData());
 
             diagnostics.DispatchEventData(definition, eventData, diagnosticSourceEnabled, simpleLogEnabled);
@@ -78,6 +93,13 @@ internal static class MongoLoggerExtensions
             ? ""
             : string.Join(", ", documents.Select(d => d.ToString()));
 
+    // Written the way mongosh takes the options: db.coll.aggregate([...], { "comment" : "..." }). The tags come from
+    // the application's code, not from its data, so they are logged even when sensitive data logging is off.
+    private static string QueryOptionsToMql(string? queryComment)
+        => queryComment == null
+            ? ""
+            : ", " + new BsonDocument("comment", queryComment);
+
     private static string ExecutedMqlQuery(EventDefinitionBase definition, EventData payload)
     {
         var d = (MqlQueryEventDefinition)definition;
@@ -85,7 +107,8 @@ internal static class MongoLoggerExtensions
         return d.GenerateMessage(
             Environment.NewLine,
             p.CollectionNamespace,
-            p.LogSensitiveData ? p.QueryMql : "?");
+            p.LogSensitiveData ? p.QueryMql : "?",
+            QueryOptionsToMql(p.QueryComment));
     }
 
     private static MqlQueryEventDefinition LogExecutedMqlQuery(IDiagnosticsLogger logger)
@@ -101,7 +124,7 @@ internal static class MongoLoggerExtensions
                     MongoEventId.ExecutedMqlQuery,
                     LogLevel.Information,
                     "MongoEventId.ExecutedMqlQuery",
-                    level => LoggerMessage.Define<string, CollectionNamespace, string>(
+                    level => LoggerMessage.Define<string, CollectionNamespace, string, string>(
                         level,
                         MongoEventId.ExecutedMqlQuery,
                         LogExecutedMqlQueryString)));
@@ -110,7 +133,7 @@ internal static class MongoLoggerExtensions
         return (MqlQueryEventDefinition)definition;
     }
 
-    private const string LogExecutedMqlQueryString = "Executed MQL query{newLine}{collectionNamespace}.aggregate([{queryMql}])";
+    private const string LogExecutedMqlQueryString = "Executed MQL query{newLine}{collectionNamespace}.aggregate([{queryMql}]{queryOptions})";
 
 
     public static void RecommendedMinMaxRangeMissing(
