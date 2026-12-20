@@ -1646,6 +1646,9 @@ internal sealed partial class MongoExpressionTranslator
         if (TryTranslateDateAdd(node, allowNumericWidening, out var dateAdd))
             return dateAdd;
 
+        if (TryTranslateTimeSpanTotal(node, out var timeSpanTotal))
+            return timeSpanTotal;
+
         // These method-call/computed-member arms precede TryResolveMember, which never matches them. A char term
         // becomes a one-char string.
         if (TryMatchIndexOfMethod(node, out var indexOfReceiver, out var indexOfTerm, out var indexOfStart))
