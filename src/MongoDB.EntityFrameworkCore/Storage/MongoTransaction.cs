@@ -226,45 +226,59 @@ public sealed class MongoTransaction(
     /// <inheritdoc />
     public void Dispose()
     {
-        switch (_transactionState)
+        if (_transactionState == TransactionState.Disposed)
         {
-            case TransactionState.Disposed:
-                return;
-
-            case TransactionState.Active:
-                Rollback();
-                break;
-
-            case TransactionState.Committed:
-            case TransactionState.RolledBack:
-            case TransactionState.Failed:
-                break;
+            return;
         }
 
-        _transactionState = TransactionState.Disposed;
-        session.Dispose();
+        try
+        {
+            if (_transactionState == TransactionState.Active)
+            {
+                Rollback();
+            }
+        }
+        finally
+        {
+            // Disposed is set first because resetting the manager disposes this transaction again.
+            _transactionState = TransactionState.Disposed;
+            session.Dispose();
+
+            // Still current if the commit or rollback failed, including the rollback above.
+            if (transactionManager?.CurrentTransaction == this)
+            {
+                transactionManager.ResetState();
+            }
+        }
     }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        switch (_transactionState)
+        if (_transactionState == TransactionState.Disposed)
         {
-            case TransactionState.Disposed:
-                return;
-
-            case TransactionState.Active:
-                await RollbackAsync();
-                break;
-
-            case TransactionState.Committed:
-            case TransactionState.RolledBack:
-            case TransactionState.Failed:
-                break;
+            return;
         }
 
-        _transactionState = TransactionState.Disposed;
-        session.Dispose();
+        try
+        {
+            if (_transactionState == TransactionState.Active)
+            {
+                await RollbackAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            // Disposed is set first because resetting the manager disposes this transaction again.
+            _transactionState = TransactionState.Disposed;
+            session.Dispose();
+
+            // Still current if the commit or rollback failed, including the rollback above.
+            if (transactionManager?.CurrentTransaction == this)
+            {
+                await transactionManager.ResetStateAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     private void AssertCorrectState(string action, TransactionState validState)
