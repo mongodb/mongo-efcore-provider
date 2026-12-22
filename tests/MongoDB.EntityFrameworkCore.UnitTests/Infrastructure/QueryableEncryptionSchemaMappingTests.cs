@@ -144,4 +144,36 @@ public static class QueryableEncryptionSchemaMappingTests
             mb.Entity<Animal>().OwnsOne(p => p.Home).IsEncrypted(Key1);
             mb.Entity<Dog>();
         }));
+
+    [Fact]
+    public static void Enum_converted_to_string_is_declared_as_string()
+        => Assert.Equal("string", Assert.Single(Fields(mb =>
+            mb.Entity<Animal>().Property(p => p.Kind).HasConversion<string>().IsEncryptedForEquality(Key1)))["bsonType"].AsString);
+
+    [Fact]
+    public static void Nullable_enum_converted_to_string_is_declared_as_string()
+        => Assert.Equal("string", Assert.Single(Fields(mb =>
+            mb.Entity<Animal>().Property(p => p.OptionalKind).HasConversion<string>().IsEncryptedForEquality(Key1)))["bsonType"].AsString);
+
+    [Fact]
+    public static void Enum_converted_with_explicit_converter_is_declared_as_string()
+        => Assert.Equal("string", Assert.Single(Fields(mb =>
+            mb.Entity<Animal>().Property(p => p.Kind).HasConversion(k => k.ToString(), s => Enum.Parse<Kind>(s))
+                .IsEncryptedForEquality(Key1)))["bsonType"].AsString);
+
+    [Fact]
+    public static void Range_on_string_converted_to_int_is_accepted_and_declared_as_int()
+        => Assert.Equal("int", Assert.Single(Fields(mb =>
+            mb.Entity<Animal>().Property(p => p.Number).HasConversion(s => int.Parse(s), i => i.ToString())
+                .IsEncryptedForRange("0", "100", Key1)))["bsonType"].AsString);
+
+    [Fact]
+    public static void Range_on_enum_converted_to_string_is_rejected_by_model_validation()
+    {
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
+            mb.Entity<Animal>().Property(p => p.Kind).HasConversion<string>()
+                .IsEncryptedForRange(Kind.Domestic, Kind.Wild, Key1));
+
+        Assert.Throws<InvalidOperationException>(() => db.Model);
+    }
 }
