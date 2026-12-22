@@ -1069,4 +1069,119 @@ public class TransactionTests(TemporaryDatabaseFixture database)
             Assert.Equal(expectedCount, db.Entities.Count());
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disposing_a_transaction_that_failed_to_commit_frees_the_context(bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: [async]);
+        await using var db = SingleEntityDbContext.Create(collection);
+
+        var transaction = db.Database.BeginTransaction();
+        db.Entities.Add(new SimpleEntity { name = "lost" });
+        db.SaveChanges();
+
+        // Abort behind the wrapper's back so the driver refuses the commit
+        ((MongoTransaction)transaction).Session.AbortTransaction();
+
+        await AssertDisposingAFailedTransactionFreesTheContext<InvalidOperationException>(db, async, async () =>
+        {
+            if (async) await transaction.CommitAsync();
+            else transaction.Commit();
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disposing_a_transaction_that_failed_to_roll_back_frees_the_context(bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: [async]);
+        await using var db = SingleEntityDbContext.Create(collection);
+
+        var transaction = db.Database.BeginTransaction();
+        db.Entities.Add(new SimpleEntity { name = "lost" });
+        db.SaveChanges();
+
+        // Abort behind the wrapper's back so the driver refuses a second abort
+        ((MongoTransaction)transaction).Session.AbortTransaction();
+
+        await AssertDisposingAFailedTransactionFreesTheContext<InvalidOperationException>(db, async, async () =>
+        {
+            if (async) await transaction.RollbackAsync();
+            else transaction.Rollback();
+        });
+    }
+
+    [Fact]
+    public async Task Disposing_a_transaction_whose_commit_was_cancelled_frees_the_context()
+    {
+        var collection = database.CreateCollection<SimpleEntity>();
+        await using var db = SingleEntityDbContext.Create(collection);
+
+        var transaction = await db.Database.BeginTransactionAsync();
+        db.Entities.Add(new SimpleEntity { name = "lost" });
+        await db.SaveChangesAsync();
+
+        await AssertDisposingAFailedTransactionFreesTheContext<OperationCanceledException>(db, async: true,
+            () => transaction.CommitAsync(new CancellationToken(canceled: true)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_rollback_that_throws_during_dispose_frees_the_context(bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: [async]);
+        await using var db = SingleEntityDbContext.Create(collection);
+
+        var transaction = db.Database.BeginTransaction();
+        db.Entities.Add(new SimpleEntity { name = "lost" });
+        db.SaveChanges();
+
+        // Abort behind the wrapper's back so the rollback that dispose performs throws
+        ((MongoTransaction)transaction).Session.AbortTransaction();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            if (async) await transaction.DisposeAsync();
+            else transaction.Dispose();
+        });
+
+        AssertContextIsFree(db);
+    }
+
+    private static async Task AssertDisposingAFailedTransactionFreesTheContext<TException>(
+        SingleEntityDbContext<SimpleEntity> db,
+        bool async,
+        Func<Task> fail)
+        where TException : Exception
+    {
+        var transaction = db.Database.CurrentTransaction!;
+        await Assert.ThrowsAnyAsync<TException>(fail);
+
+        if (async) await transaction.DisposeAsync();
+        else transaction.Dispose();
+
+        AssertContextIsFree(db);
+    }
+
+    private static void AssertContextIsFree(SingleEntityDbContext<SimpleEntity> db)
+    {
+        Assert.Null(db.Database.CurrentTransaction);
+
+        db.Entities.Add(new SimpleEntity { name = "without transaction" });
+        db.SaveChanges();
+
+        using (var next = db.Database.BeginTransaction())
+        {
+            db.Entities.Add(new SimpleEntity { name = "next transaction" });
+            db.SaveChanges();
+            next.Commit();
+        }
+
+        var names = db.Entities.AsNoTracking().Select(e => e.name).OrderBy(n => n).ToList();
+        Assert.Equal(["next transaction", "without transaction"], names);
+    }
 }
