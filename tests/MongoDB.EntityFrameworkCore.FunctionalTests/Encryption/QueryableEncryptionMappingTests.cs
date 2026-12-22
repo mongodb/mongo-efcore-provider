@@ -62,6 +62,44 @@ public class QueryableEncryptionMappingTests(TemporaryDatabaseFixture database)
     }
 
     [QueryableEncryptionTheory]
+    [InlineData(CryptProvider.Mongocryptd, true)]
+    [InlineData(CryptProvider.Mongocryptd, false)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, false)]
+    public void Enum_converted_to_string_round_trips(CryptProvider cryptProvider, bool queryable)
+    {
+        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: [cryptProvider, queryable]);
+        var dataKeyId = CreateDataKey();
+        Action<ModelBuilder> model = mb =>
+        {
+            var kind = mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Kind).HasConversion<string>();
+            if (queryable)
+            {
+                kind.IsEncryptedForEquality(dataKeyId);
+            }
+            else
+            {
+                kind.IsEncrypted(dataKeyId);
+            }
+        };
+
+        using (var db = CreateContext(cryptProvider, model))
+        {
+            CreateEncryptedCollection(db, collectionName);
+            db.Add(new Animal { Secret = "x", Kind = Kind.Wild });
+            db.SaveChanges();
+        }
+
+        AssertStoredEncrypted(collectionName, "Kind");
+
+        using (var db = CreateContext(cryptProvider, model))
+        {
+            var found = queryable ? db.Animals.Single(a => a.Kind == Kind.Wild) : db.Animals.Single();
+            Assert.Equal(Kind.Wild, found.Kind);
+        }
+    }
+
+    [QueryableEncryptionTheory]
     [InlineData(CryptProvider.Mongocryptd)]
     [InlineData(CryptProvider.AutoEncryptSharedLibrary)]
     public void Tph_with_encrypted_base_property_can_be_queried_when_schema_mode_is_ignore(CryptProvider cryptProvider)
@@ -74,6 +112,31 @@ public class QueryableEncryptionMappingTests(TemporaryDatabaseFixture database)
         }, QueryableEncryptionSchemaMode.Ignore);
 
         Assert.Empty(db.Animals.ToList());
+    }
+
+    [QueryableEncryptionTheory]
+    [InlineData(CryptProvider.Mongocryptd)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary)]
+    public void Enum_converted_to_string_with_explicit_representation_round_trips(CryptProvider cryptProvider)
+    {
+        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: cryptProvider);
+        var dataKeyId = CreateDataKey();
+        Action<ModelBuilder> model = mb => mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Kind)
+            .HasConversion<string>().HasBsonRepresentation(BsonType.String).IsEncryptedForEquality(dataKeyId);
+
+        using (var db = CreateContext(cryptProvider, model))
+        {
+            CreateEncryptedCollection(db, collectionName);
+            db.Add(new Animal { Secret = "x", Kind = Kind.Wild });
+            db.SaveChanges();
+        }
+
+        AssertStoredEncrypted(collectionName, "Kind");
+
+        using (var db = CreateContext(cryptProvider, model))
+        {
+            Assert.Equal(Kind.Wild, db.Animals.Single(a => a.Kind == Kind.Wild).Kind);
+        }
     }
 
     private void CreateEncryptedCollection(DbContext db, string collectionName)

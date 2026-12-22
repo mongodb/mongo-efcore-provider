@@ -25,8 +25,14 @@ internal static class BsonTypeHelper
 {
     internal static BsonType GetBsonType(IReadOnlyProperty property)
     {
-        var representation = property.GetBsonRepresentation();
-        return representation?.BsonType ?? BsonSerializerFactory.GetBsonType(property.ClrType);
+        if (property.GetBsonRepresentation() is { } representation)
+        {
+            return representation.BsonType;
+        }
+
+        // A value converter determines what is stored. This must match BsonSerializerFactory.CreateTypeSerializer.
+        var storedType = property.FindTypeMapping()?.Converter?.ProviderClrType ?? property.ClrType;
+        return BsonSerializerFactory.GetBsonType(storedType);
     }
 
     internal static string BsonTypeToString(BsonType type)
