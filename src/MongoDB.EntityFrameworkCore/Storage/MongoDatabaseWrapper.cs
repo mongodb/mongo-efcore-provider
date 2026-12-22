@@ -157,7 +157,7 @@ public class MongoDatabaseWrapper : Database
         {
             result = await WriteBatchesAsync(updates, session, cancellationToken).ConfigureAwait(false);
 
-            // Check here rather than leave it to the commit, which is outside this try and so would not roll back.
+            // The last point at which the save can be cancelled, as the commit below can't be.
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch
@@ -168,7 +168,9 @@ public class MongoDatabaseWrapper : Database
             throw;
         }
 
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        // Not the caller's token: cancelling a commit can't undo it. If it was already sent the changes are saved, though the
+        // save would report being cancelled; if not, the server would keep the transaction and its locks.
+        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
         return result;
     }
 
