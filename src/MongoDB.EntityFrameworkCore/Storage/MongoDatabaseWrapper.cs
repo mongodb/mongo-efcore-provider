@@ -87,6 +87,13 @@ public class MongoDatabaseWrapper : Database
         var updates = MongoUpdate.CreateAll(rootEntries).ToList();
         AddEntriesPromotedDuringSave(entries);
 
+        var result = WriteUpdates(updates, rootEntries.Count);
+        AddRenumberedEntries(entries);
+        return result;
+    }
+
+    private int WriteUpdates(List<MongoUpdate> updates, int rootCount)
+    {
         // Explicit transaction mode
         if (_transactionManager.CurrentTransaction is MongoTransaction mongoTransaction)
         {
@@ -96,7 +103,7 @@ public class MongoDatabaseWrapper : Database
         using var session = _mongoClient.StartSession();
 
         // No transaction mode
-        if (!ShouldUseImplicitTransaction(rootEntries.Count))
+        if (!ShouldUseImplicitTransaction(rootCount))
         {
             return WriteBatches(updates, session);
         }
@@ -134,6 +141,13 @@ public class MongoDatabaseWrapper : Database
         var updates = MongoUpdate.CreateAll(rootEntries).ToList();
         AddEntriesPromotedDuringSave(entries);
 
+        var result = await WriteUpdatesAsync(updates, rootEntries.Count, cancellationToken).ConfigureAwait(false);
+        AddRenumberedEntries(entries);
+        return result;
+    }
+
+    private async Task<int> WriteUpdatesAsync(List<MongoUpdate> updates, int rootCount, CancellationToken cancellationToken)
+    {
         // Explicit transaction mode
         if (_transactionManager.CurrentTransaction is MongoTransaction mongoTransaction)
         {
@@ -143,7 +157,7 @@ public class MongoDatabaseWrapper : Database
         using var session = await _mongoClient.StartSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // No transaction mode
-        if (!ShouldUseImplicitTransaction(rootEntries.Count))
+        if (!ShouldUseImplicitTransaction(rootCount))
         {
             return await WriteBatchesAsync(updates, session, cancellationToken).ConfigureAwait(false);
         }
@@ -488,6 +502,30 @@ public class MongoDatabaseWrapper : Database
         foreach (var entry in stateManager.GetEntriesForState(modified: true))
         {
             if (!existingEntries.Contains(entry) && !entry.EntityType.IsDocumentRoot())
+            {
+                entries.Add(entry);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds the owned entries given a new ordinal key that stayed Unchanged, so EF Core's AcceptAllChanges accepts it.
+    /// EF holds the new key aside until then, and without it a later save cannot find the owner of anything added to
+    /// the entry. Call only after the writes succeed: EF discards the held-aside values of the listed entries when a
+    /// save fails, which would leave the temporary ordinal behind and stop the save being retried.
+    /// </summary>
+    private static void AddRenumberedEntries(IList<IUpdateEntry> entries)
+    {
+        if (entries.Count == 0) return;
+
+        var stateManager = ((InternalEntityEntry)entries[0]).StateManager;
+
+        foreach (var entry in stateManager.GetEntriesForState(unchanged: true))
+        {
+            // Renumbering leaves the temporary ordinal in the property itself and holds the new one aside.
+            if (!entry.EntityType.IsDocumentRoot()
+                && MongoUpdate.FindOrdinalKeyProperty(entry.EntityType) is { } ordinal
+                && !Equals(entry.ReadPropertyValue(ordinal), entry.GetCurrentValue(ordinal)))
             {
                 entries.Add(entry);
             }

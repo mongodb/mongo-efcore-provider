@@ -210,7 +210,7 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         writer.WriteEndDocument();
     }
 
-    private static IProperty? FindOrdinalKeyProperty(IEntityType entityType)
+    internal static IProperty? FindOrdinalKeyProperty(IEntityType entityType)
         => entityType.FindPrimaryKey()!.Properties.FirstOrDefault(p => p.GetElementName().Length == 0 && p.IsOwnedTypeOrdinalKey());
 
     private static void SetStoreGeneratedValues(IUpdateEntry entry)
