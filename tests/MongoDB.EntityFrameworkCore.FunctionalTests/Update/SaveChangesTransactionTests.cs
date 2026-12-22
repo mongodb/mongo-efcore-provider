@@ -480,4 +480,80 @@ public class SaveChangesTransactionTests(TemporaryDatabaseFixture database)
             }
         }
     }
+
+    [Theory]
+    [InlineData(false)] // Cancelled before the commit is sent, as the driver gets a connection for it.
+    [InlineData(true)] // Cancelled after the commit is sent, while the driver waits for the reply.
+    public async Task SaveChangesAsync_cancelled_during_commit_completes_the_save(bool commitSent)
+    {
+        var tempDatabaseFixture = await TemporaryDatabaseFixture.CreateInitializedAsync();
+        var mongoDatabase = tempDatabaseFixture.MongoDatabase;
+
+        {
+            await using var db = new MultiEntityDbContext(mongoDatabase);
+            await db.Database.EnsureCreatedAsync();
+            db.Add(new Customer {Id = "C1", Name = "Original", SalesRegion = "EMEA"});
+            db.Add(new Supplier {Id = "S1", Name = "Original", Address = "123 Main St."});
+            await db.SaveChangesAsync();
+        }
+
+        var clientSettings = MongoClientSettings.FromConnectionString(tempDatabaseFixture.TestServer.ConnectionString);
+        var commandSpy = CommandCaptureSpy.AttachTo(clientSettings);
+        using var cts = new CancellationTokenSource();
+        var writesSucceeded = 0;
+        int? commitRequestId = null;
+        clientSettings.ClusterConfigurator += builder =>
+        {
+            builder.Subscribe<CommandSucceededEvent>(e =>
+            {
+                if (e.CommandName == "update")
+                {
+                    writesSucceeded++;
+                }
+            });
+            builder.Subscribe<ConnectionPoolCheckingOutConnectionEvent>(_ =>
+            {
+                // Both writes are done, so this connection is for the commit.
+                if (!commitSent && writesSucceeded == 2)
+                {
+                    cts.Cancel();
+                }
+            });
+            builder.Subscribe<CommandStartedEvent>(e =>
+            {
+                if (e.CommandName == "commitTransaction")
+                {
+                    commitRequestId = e.RequestId;
+                }
+            });
+            builder.Subscribe<ConnectionSentMessagesEvent>(e =>
+            {
+                if (commitSent && e.RequestId == commitRequestId)
+                {
+                    cts.Cancel();
+                }
+            });
+        };
+
+        using var spyClient = new MongoClient(clientSettings);
+
+        {
+            await using var db = new MultiEntityDbContext(spyClient.GetDatabase(mongoDatabase.DatabaseNamespace.DatabaseName));
+            (await db.Customers.SingleAsync()).Name = "Changed";
+            (await db.Suppliers.SingleAsync()).Name = "Changed";
+
+            // Reporting this as cancelled would be wrong: once the commit is sent, the changes are saved.
+            Assert.Equal(2, await db.SaveChangesAsync(cts.Token));
+            Assert.False(db.ChangeTracker.HasChanges());
+        }
+
+        Assert.True(cts.IsCancellationRequested);
+        Assert.Single(commandSpy.CommandNames, name => name == "commitTransaction");
+
+        {
+            await using var db = new MultiEntityDbContext(mongoDatabase);
+            Assert.Equal("Changed", (await db.Customers.SingleAsync()).Name);
+            Assert.Equal("Changed", (await db.Suppliers.SingleAsync()).Name);
+        }
+    }
 }
