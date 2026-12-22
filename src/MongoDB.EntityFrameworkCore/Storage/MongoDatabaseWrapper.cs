@@ -156,10 +156,15 @@ public class MongoDatabaseWrapper : Database
         try
         {
             result = await WriteBatchesAsync(updates, session, cancellationToken).ConfigureAwait(false);
+
+            // Check here rather than leave it to the commit, which is outside this try and so would not roll back.
+            cancellationToken.ThrowIfCancellationRequested();
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            // Not the caller's token: if that is what was cancelled the driver would never send abortTransaction, and the
+            // server would keep the transaction and its locks until transactionLifetimeLimitSeconds.
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 
