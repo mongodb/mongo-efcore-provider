@@ -398,9 +398,14 @@ public class MongoModelValidator : ModelValidator
         IModel model,
         IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
     {
-        foreach (var entityType in model.GetEntityTypes().Where(e => e.IsDocumentRoot()))
+        foreach (var collection in model.GetEntityTypes().Where(e => e.IsDocumentRoot()).GroupBy(e => e.GetCollectionName()))
         {
-            ValidateEntityQueryableEncryption(entityType, false, false, [], logger);
+            // Data keys must be unique to an element within a collection, which entity types can share (e.g. inheritance).
+            var usedDataKeys = new Dictionary<Guid, string>();
+            foreach (var entityType in collection)
+            {
+                ValidateEntityQueryableEncryption(entityType, "", false, false, usedDataKeys, logger);
+            }
         }
     }
 
@@ -408,16 +413,18 @@ public class MongoModelValidator : ModelValidator
     /// Validate that MongoDB Queryable Encryption is correctly configured for an entity if being used.
     /// </summary>
     /// <param name="entityType">The <see cref="IEntityType"/> being validated.</param>
+    /// <param name="pathPrefix">The path of the element containing this entity including a trailing '.', or empty for a document root.</param>
     /// <param name="insideCollectionNavigation">Whether this entity is contained within a collection navigation somewhere in its hierarchy.</param>
     /// <param name="insideEncryptedOwnedEntity">Whether this entity is contained within an owned entity somewhere in its hierarchy.</param>
-    /// <param name="usedDataKeys">The encryption data key ids already used to proactively validate re-use.</param>
+    /// <param name="usedDataKeys">The encryption data key ids already used, and the path of the element using each, to proactively validate re-use.</param>
     /// <param name="logger">A logger to receive validation diagnostic information.</param>
     /// <exception cref="InvalidOperationException">Thrown when the entity uses Queryable Encryption but the encryption configuration is not valid.</exception>
     private static void ValidateEntityQueryableEncryption(
         IEntityType entityType,
+        string pathPrefix,
         bool insideCollectionNavigation,
         bool insideEncryptedOwnedEntity,
-        HashSet<Guid> usedDataKeys,
+        Dictionary<Guid, string> usedDataKeys,
         IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
     {
         foreach (var property in entityType.GetProperties())
@@ -442,7 +449,7 @@ public class MongoModelValidator : ModelValidator
             }
 
             var dataKeyId = property.GetEncryptionDataKeyId();
-            if (dataKeyId != null && !usedDataKeys.Add(dataKeyId.Value))
+            if (dataKeyId != null && !TryUseDataKey(dataKeyId.Value, pathPrefix + property.GetElementName()))
             {
                 throw new InvalidOperationException(
                     PropertyOnEntity(property) +
@@ -456,6 +463,7 @@ public class MongoModelValidator : ModelValidator
         {
             if (navigation.IsEmbedded())
             {
+                var navigationPath = pathPrefix + navigation.TargetEntityType.GetContainingElementName();
                 var isEncryptedOwnedEntity =
                     navigation.ForeignKey.GetQueryableEncryptionType() == QueryableEncryptionType.NotQueryable;
 
@@ -468,7 +476,7 @@ public class MongoModelValidator : ModelValidator
                             NavigationOnEntity(navigation) + " is to be encrypted but no data key id has been specified.");
                     }
 
-                    if (!usedDataKeys.Add(dataKeyId.Value))
+                    if (!TryUseDataKey(dataKeyId.Value, navigationPath))
                     {
                         throw new InvalidOperationException(
                             NavigationOnEntity(navigation) +
@@ -477,12 +485,17 @@ public class MongoModelValidator : ModelValidator
                 }
 
                 ValidateEntityQueryableEncryption(navigation.TargetEntityType,
+                    navigationPath + ".",
                     insideCollectionNavigation || navigation.IsCollection,
                     insideEncryptedOwnedEntity || isEncryptedOwnedEntity,
                     usedDataKeys,
                     logger);
             }
         }
+
+        // The same element can be seen more than once as derived types include the properties they inherit.
+        bool TryUseDataKey(Guid dataKeyId, string path)
+            => usedDataKeys.TryAdd(dataKeyId, path) || usedDataKeys[dataKeyId] == path;
     }
 
     /// <summary>

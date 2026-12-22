@@ -1,0 +1,147 @@
+/* Copyright 2023-present MongoDB Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+using Microsoft.EntityFrameworkCore;
+using MongoDB.Bson;
+using MongoDB.EntityFrameworkCore.Extensions;
+using MongoDB.EntityFrameworkCore.Infrastructure;
+using MongoDB.EntityFrameworkCore.UnitTests.TestUtilities;
+
+namespace MongoDB.EntityFrameworkCore.UnitTests.Infrastructure;
+
+/// <summary>
+/// The generated Queryable Encryption schema must describe the documents the provider actually stores:
+/// one schema per collection (not per entity type) and the stored BSON type (not the CLR type).
+/// </summary>
+public static class QueryableEncryptionSchemaMappingTests
+{
+    private static readonly Guid Key1 = new("00000001-2222-3333-4444-555555555555");
+    private static readonly Guid Key2 = new("00000002-2222-3333-4444-555555555555");
+
+    public enum Kind { Domestic, Wild }
+
+    class Animal
+    {
+        public ObjectId _id { get; set; }
+        public string Secret { get; set; }
+        public Kind Kind { get; set; }
+        public Kind? OptionalKind { get; set; }
+        public string Number { get; set; }
+        public Home Home { get; set; }
+    }
+
+    class Home
+    {
+        public string Street { get; set; }
+    }
+
+    class Dog : Animal
+    {
+        public string DogSecret { get; set; }
+    }
+
+    class Cat : Animal
+    {
+        public string CatSecret { get; set; }
+    }
+
+    private static List<BsonDocument> Fields(Action<ModelBuilder> configure)
+    {
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
+        {
+            mb.Entity<Animal>().ToCollection("Animals");
+            configure(mb);
+        });
+        var schemas = QueryableEncryptionSchemaGenerator.GenerateSchemas(db.Model);
+        return Assert.Single(schemas, s => s.Key == "Animals").Value["fields"]
+            .AsBsonArray.Select(f => f.AsBsonDocument).ToList();
+    }
+
+    private static string[] Paths(Action<ModelBuilder> configure)
+        => Fields(configure).Select(f => f["path"].AsString).Order().ToArray();
+
+    [Fact]
+    public static void Tph_encrypted_property_on_base_type()
+        => Assert.Equal(["Secret"], Paths(mb =>
+        {
+            mb.Entity<Animal>().Property(p => p.Secret).IsEncryptedForEquality(Key1);
+            mb.Entity<Dog>();
+        }));
+
+    [Fact]
+    public static void Tph_encrypted_property_on_one_derived_type()
+        => Assert.Equal(["DogSecret"], Paths(mb =>
+        {
+            mb.Entity<Dog>().Property(p => p.DogSecret).IsEncryptedForEquality(Key1);
+            mb.Entity<Cat>();
+        }));
+
+    [Fact]
+    public static void Tph_encrypted_properties_on_sibling_derived_types()
+        => Assert.Equal(["CatSecret", "DogSecret"], Paths(mb =>
+        {
+            mb.Entity<Dog>().Property(p => p.DogSecret).IsEncryptedForEquality(Key1);
+            mb.Entity<Cat>().Property(p => p.CatSecret).IsEncryptedForEquality(Key2);
+        }));
+
+    [Fact]
+    public static void Tph_encrypted_properties_on_base_and_derived_types()
+        => Assert.Equal(["DogSecret", "Secret"], Paths(mb =>
+        {
+            mb.Entity<Animal>().Property(p => p.Secret).IsEncryptedForEquality(Key1);
+            mb.Entity<Dog>().Property(p => p.DogSecret).IsEncryptedForEquality(Key2);
+        }));
+
+    [Fact]
+    public static void Tph_sibling_types_sharing_an_identically_encrypted_element_are_merged()
+        => Assert.Equal(["Shared"], Paths(mb =>
+        {
+            mb.Entity<Dog>().Property(p => p.DogSecret).HasElementName("Shared").IsEncryptedForEquality(Key1);
+            mb.Entity<Cat>().Property(p => p.CatSecret).HasElementName("Shared").IsEncryptedForEquality(Key1);
+        }));
+
+    [Fact]
+    public static void Tph_sibling_types_encrypting_a_shared_element_differently_throws()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => Fields(mb =>
+        {
+            mb.Entity<Dog>().Property(p => p.DogSecret).HasElementName("Shared").IsEncryptedForEquality(Key1);
+            mb.Entity<Cat>().Property(p => p.CatSecret).HasElementName("Shared").IsEncryptedForEquality(Key2);
+        }));
+
+        Assert.Contains("'Shared'", exception.Message);
+        Assert.Contains("'Animals'", exception.Message);
+    }
+
+    [Fact]
+    public static void Tph_sibling_types_sharing_a_data_key_between_elements_is_rejected_by_model_validation()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => Fields(mb =>
+        {
+            mb.Entity<Dog>().Property(p => p.DogSecret).IsEncryptedForEquality(Key1);
+            mb.Entity<Cat>().Property(p => p.CatSecret).IsEncryptedForEquality(Key1);
+        }));
+
+        Assert.Contains("already been used", exception.Message);
+    }
+
+    [Fact]
+    public static void Tph_encrypted_owned_navigation_on_base_type_is_declared_once()
+        => Assert.Equal(["Home"], Paths(mb =>
+        {
+            mb.Entity<Animal>().OwnsOne(p => p.Home).IsEncrypted(Key1);
+            mb.Entity<Dog>();
+        }));
+}
