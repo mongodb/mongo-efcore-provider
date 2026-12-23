@@ -65,7 +65,7 @@ public static class QueryableEncryptionSchemaGenerator
     /// <param name="entityTypes">The <see cref="IReadOnlyEntityType"/>s stored at the root of the collection's documents.</param>
     /// <returns>The <see cref="BsonDocument"/> containing the Queryable Encryption schema.</returns>
     /// <exception cref="InvalidOperationException">If an element is encrypted differently by two of the entity types.</exception>
-    private static BsonDocument GenerateSchema(string collectionName, IEnumerable<IReadOnlyEntityType> entityTypes)
+    internal static BsonDocument GenerateSchema(string collectionName, IEnumerable<IReadOnlyEntityType> entityTypes)
     {
         var fields = new BsonArray();
         var fieldsByPath = new Dictionary<string, BsonValue>();

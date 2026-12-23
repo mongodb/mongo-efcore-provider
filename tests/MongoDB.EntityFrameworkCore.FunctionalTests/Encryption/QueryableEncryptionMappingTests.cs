@@ -34,108 +34,158 @@ public class QueryableEncryptionMappingTests(TemporaryDatabaseFixture database)
     private readonly TemporaryDatabaseFixture _database = database;
 
     [QueryableEncryptionTheory]
-    [InlineData(CryptProvider.Mongocryptd)]
-    [InlineData(CryptProvider.AutoEncryptSharedLibrary)]
-    public void Tph_with_encrypted_base_property_round_trips(CryptProvider cryptProvider)
-    {
-        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: cryptProvider);
-        var dataKeyId = CreateDataKey();
-        Action<ModelBuilder> model = mb =>
-        {
-            mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Secret).IsEncryptedForEquality(dataKeyId);
-            mb.Entity<Dog>();
-        };
-
-        using (var db = CreateContext(cryptProvider, model))
-        {
-            CreateEncryptedCollection(db, collectionName);
-            db.Add(new Dog { Secret = "bone", Breed = "Collie" });
-            db.SaveChanges();
-        }
-
-        AssertStoredEncrypted(collectionName, "Secret");
-
-        using (var db = CreateContext(cryptProvider, model))
-        {
-            Assert.Equal("Collie", Assert.IsType<Dog>(db.Animals.Single(a => a.Secret == "bone")).Breed);
-        }
-    }
-
-    [QueryableEncryptionTheory]
-    [InlineData(CryptProvider.Mongocryptd, true)]
     [InlineData(CryptProvider.Mongocryptd, false)]
-    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true)]
+    [InlineData(CryptProvider.Mongocryptd, true)]
     [InlineData(CryptProvider.AutoEncryptSharedLibrary, false)]
-    public void Enum_converted_to_string_round_trips(CryptProvider cryptProvider, bool queryable)
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true)]
+    public async Task Tph_with_encrypted_base_property_round_trips(CryptProvider cryptProvider, bool async)
     {
-        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: [cryptProvider, queryable]);
+        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: [cryptProvider, async]);
         var dataKeyId = CreateDataKey();
-        Action<ModelBuilder> model = mb =>
-        {
-            var kind = mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Kind).HasConversion<string>();
-            if (queryable)
+
+        await AssertRoundTrips(cryptProvider, async, collectionName, mb =>
             {
-                kind.IsEncryptedForEquality(dataKeyId);
-            }
-            else
-            {
-                kind.IsEncrypted(dataKeyId);
-            }
-        };
-
-        using (var db = CreateContext(cryptProvider, model))
-        {
-            CreateEncryptedCollection(db, collectionName);
-            db.Add(new Animal { Secret = "x", Kind = Kind.Wild });
-            db.SaveChanges();
-        }
-
-        AssertStoredEncrypted(collectionName, "Kind");
-
-        using (var db = CreateContext(cryptProvider, model))
-        {
-            var found = queryable ? db.Animals.Single(a => a.Kind == Kind.Wild) : db.Animals.Single();
-            Assert.Equal(Kind.Wild, found.Kind);
-        }
+                mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Secret).IsEncryptedForEquality(dataKeyId);
+                mb.Entity<Dog>();
+            },
+            new Dog { Secret = "bone", Breed = "Collie" },
+            db => db.Animals.Where(a => a.Secret == "bone"),
+            found => Assert.Equal("Collie", Assert.IsType<Dog>(found).Breed),
+            "Secret");
     }
 
     [QueryableEncryptionTheory]
-    [InlineData(CryptProvider.Mongocryptd)]
-    [InlineData(CryptProvider.AutoEncryptSharedLibrary)]
-    public void Tph_with_encrypted_base_property_can_be_queried_when_schema_mode_is_ignore(CryptProvider cryptProvider)
+    [InlineData(CryptProvider.Mongocryptd, false)]
+    [InlineData(CryptProvider.Mongocryptd, true)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, false)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true)]
+    public async Task Tph_with_encrypted_base_and_derived_properties_round_trips(CryptProvider cryptProvider, bool async)
     {
-        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: cryptProvider);
-        using var db = CreateContext(cryptProvider, mb =>
+        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: [cryptProvider, async]);
+        var (baseDataKeyId, derivedDataKeyId) = (CreateDataKey(), CreateDataKey());
+
+        await AssertRoundTrips(cryptProvider, async, collectionName, mb =>
+            {
+                mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Secret).IsEncryptedForEquality(baseDataKeyId);
+                mb.Entity<Dog>().Property(p => p.Breed).IsEncryptedForEquality(derivedDataKeyId);
+            },
+            new Dog { Secret = "bone", Breed = "Collie" },
+            db => db.Set<Dog>().Where(d => d.Breed == "Collie"),
+            found => Assert.Equal("bone", found.Secret),
+            "Secret", "Breed");
+    }
+
+    [QueryableEncryptionTheory]
+    [InlineData(CryptProvider.Mongocryptd, false)]
+    [InlineData(CryptProvider.Mongocryptd, true)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, false)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true)]
+    public async Task Tph_unencrypted_property_is_encrypted_when_a_sibling_type_encrypts_the_element(
+        CryptProvider cryptProvider, bool async)
+    {
+        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: [cryptProvider, async]);
+        var dataKeyId = CreateDataKey();
+
+        await AssertRoundTrips(cryptProvider, async, collectionName, mb =>
+            {
+                mb.Entity<Animal>().ToCollection(collectionName);
+                mb.Entity<Dog>().Property(p => p.Breed).HasElementName("Shared").IsEncryptedForEquality(dataKeyId);
+                mb.Entity<Cat>().Property(p => p.Colour).HasElementName("Shared");
+            },
+            new Cat { Secret = "fish", Colour = "Red" },
+            db => db.Set<Cat>().Where(c => c.Colour == "Red"),
+            found => Assert.Equal("Red", found.Colour),
+            "Shared");
+    }
+
+    [QueryableEncryptionTheory]
+    [InlineData(CryptProvider.Mongocryptd, false)]
+    [InlineData(CryptProvider.Mongocryptd, true)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, false)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true)]
+    public async Task Tph_with_encrypted_base_property_can_be_queried_when_schema_mode_is_ignore(
+        CryptProvider cryptProvider, bool async)
+    {
+        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: [cryptProvider, async]);
+        await using var db = CreateContext(cryptProvider, mb =>
         {
             mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Secret).IsEncryptedForEquality(Guid.NewGuid());
             mb.Entity<Dog>();
         }, QueryableEncryptionSchemaMode.Ignore);
 
-        Assert.Empty(db.Animals.ToList());
+        Assert.Empty(async ? await db.Animals.ToListAsync() : db.Animals.ToList());
     }
 
     [QueryableEncryptionTheory]
-    [InlineData(CryptProvider.Mongocryptd)]
-    [InlineData(CryptProvider.AutoEncryptSharedLibrary)]
-    public void Enum_converted_to_string_with_explicit_representation_round_trips(CryptProvider cryptProvider)
+    [InlineData(CryptProvider.Mongocryptd, false, false)]
+    [InlineData(CryptProvider.Mongocryptd, false, true)]
+    [InlineData(CryptProvider.Mongocryptd, true, false)]
+    [InlineData(CryptProvider.Mongocryptd, true, true)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, false, false)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, false, true)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true, false)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true, true)]
+    public async Task Enum_converted_to_string_round_trips(CryptProvider cryptProvider, bool queryable, bool async)
     {
-        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: cryptProvider);
+        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: [cryptProvider, queryable, async]);
         var dataKeyId = CreateDataKey();
-        Action<ModelBuilder> model = mb => mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Kind)
-            .HasConversion<string>().HasBsonRepresentation(BsonType.String).IsEncryptedForEquality(dataKeyId);
 
-        using (var db = CreateContext(cryptProvider, model))
+        await AssertRoundTrips(cryptProvider, async, collectionName, mb =>
+            {
+                var kind = mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Kind).HasConversion<string>();
+                _ = queryable ? kind.IsEncryptedForEquality(dataKeyId) : kind.IsEncrypted(dataKeyId);
+            },
+            new Animal { Secret = "x", Kind = Kind.Wild },
+            db => queryable ? db.Animals.Where(a => a.Kind == Kind.Wild) : db.Animals,
+            found => Assert.Equal(Kind.Wild, found.Kind),
+            "Kind");
+    }
+
+    [QueryableEncryptionTheory]
+    [InlineData(CryptProvider.Mongocryptd, false)]
+    [InlineData(CryptProvider.Mongocryptd, true)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, false)]
+    [InlineData(CryptProvider.AutoEncryptSharedLibrary, true)]
+    public async Task Enum_converted_to_string_with_explicit_representation_round_trips(CryptProvider cryptProvider, bool async)
+    {
+        var collectionName = TemporaryDatabaseFixture.CreateCollectionName(values: [cryptProvider, async]);
+        var dataKeyId = CreateDataKey();
+
+        await AssertRoundTrips(cryptProvider, async, collectionName, mb =>
+                mb.Entity<Animal>().ToCollection(collectionName).Property(p => p.Kind)
+                    .HasConversion<string>().HasBsonRepresentation(BsonType.String).IsEncryptedForEquality(dataKeyId),
+            new Animal { Secret = "x", Kind = Kind.Wild },
+            db => db.Animals.Where(a => a.Kind == Kind.Wild),
+            found => Assert.Equal(Kind.Wild, found.Kind),
+            "Kind");
+    }
+
+    private async Task AssertRoundTrips<T>(
+        CryptProvider cryptProvider,
+        bool async,
+        string collectionName,
+        Action<ModelBuilder> model,
+        Animal animal,
+        Func<AnimalContext, IQueryable<T>> query,
+        Action<T> assertFound,
+        params string[] encryptedElements)
+        where T : Animal
+    {
+        await using (var db = CreateContext(cryptProvider, model))
         {
             CreateEncryptedCollection(db, collectionName);
-            db.Add(new Animal { Secret = "x", Kind = Kind.Wild });
-            db.SaveChanges();
+            db.Add(animal);
+            _ = async ? await db.SaveChangesAsync() : db.SaveChanges();
         }
 
-        AssertStoredEncrypted(collectionName, "Kind");
-
-        using (var db = CreateContext(cryptProvider, model))
+        foreach (var element in encryptedElements)
         {
-            Assert.Equal(Kind.Wild, db.Animals.Single(a => a.Kind == Kind.Wild).Kind);
+            AssertStoredEncrypted(collectionName, element);
+        }
+
+        await using (var db = CreateContext(cryptProvider, model))
+        {
+            assertFound(async ? await query(db).SingleAsync() : query(db).Single());
         }
     }
 
@@ -197,5 +247,10 @@ public class QueryableEncryptionMappingTests(TemporaryDatabaseFixture database)
     public class Dog : Animal
     {
         public string Breed { get; set; }
+    }
+
+    public class Cat : Animal
+    {
+        public string Colour { get; set; }
     }
 }

@@ -50,11 +50,24 @@ public static class QueryableEncryptionSchemaMappingTests
     class Dog : Animal
     {
         public string DogSecret { get; set; }
+        public Kennel Kennel { get; set; }
     }
 
     class Cat : Animal
     {
         public string CatSecret { get; set; }
+        public int Lives { get; set; }
+        public Basket Basket { get; set; }
+    }
+
+    class Kennel
+    {
+        public string Code { get; set; }
+    }
+
+    class Basket
+    {
+        public int Code { get; set; }
     }
 
     private static List<BsonDocument> Fields(Action<ModelBuilder> configure)
@@ -113,15 +126,61 @@ public static class QueryableEncryptionSchemaMappingTests
         }));
 
     [Fact]
-    public static void Tph_sibling_types_encrypting_a_shared_element_differently_throws()
+    public static void Tph_sibling_types_encrypting_a_shared_element_differently_is_rejected_by_model_validation()
     {
-        var exception = Assert.Throws<InvalidOperationException>(() => Fields(mb =>
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
         {
+            mb.Entity<Animal>().ToCollection("Animals");
             mb.Entity<Dog>().Property(p => p.DogSecret).HasElementName("Shared").IsEncryptedForEquality(Key1);
             mb.Entity<Cat>().Property(p => p.CatSecret).HasElementName("Shared").IsEncryptedForEquality(Key2);
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => db.Model);
+        Assert.Contains("'Shared'", exception.Message);
+        Assert.Contains("'Animals'", exception.Message);
+    }
+
+    [Fact]
+    public static void Tph_sibling_type_with_unencrypted_property_of_same_stored_type_on_encrypted_element_is_accepted()
+        => Assert.Equal(["Shared"], Paths(mb =>
+        {
+            mb.Entity<Dog>().Property(p => p.DogSecret).HasElementName("Shared").IsEncryptedForEquality(Key1);
+            mb.Entity<Cat>().Property(p => p.CatSecret).HasElementName("Shared");
         }));
 
-        Assert.Contains("'Shared'", exception.Message);
+    [Fact]
+    public static void Tph_sibling_type_with_unencrypted_property_of_other_stored_type_on_encrypted_element_is_rejected_by_model_validation()
+    {
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
+        {
+            mb.Entity<Animal>().ToCollection("Animals");
+            mb.Entity<Dog>().Property(p => p.DogSecret).HasElementName("Shared").IsEncryptedForEquality(Key1);
+            mb.Entity<Cat>().Property(p => p.Lives).HasElementName("Shared");
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => db.Model);
+        Assert.Contains(nameof(Cat.Lives), exception.Message);
+        Assert.Contains("'int'", exception.Message);
+        Assert.Contains("'string'", exception.Message);
+        Assert.Contains("'Animals'", exception.Message);
+    }
+
+    [Fact]
+    public static void Tph_sibling_owned_types_with_different_stored_types_on_encrypted_element_is_rejected_by_model_validation()
+    {
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
+        {
+            mb.Entity<Animal>().ToCollection("Animals");
+            mb.Entity<Dog>().OwnsOne(p => p.Kennel, k =>
+            {
+                k.HasElementName("Shelter");
+                k.Property(p => p.Code).IsEncryptedForEquality(Key1);
+            });
+            mb.Entity<Cat>().OwnsOne(p => p.Basket, b => b.HasElementName("Shelter"));
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => db.Model);
+        Assert.Contains(nameof(Basket), exception.Message);
         Assert.Contains("'Animals'", exception.Message);
     }
 
