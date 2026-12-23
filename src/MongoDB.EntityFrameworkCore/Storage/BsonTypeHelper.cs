@@ -31,8 +31,12 @@ internal static class BsonTypeHelper
         }
 
         // A value converter determines what is stored. This must match BsonSerializerFactory.CreateTypeSerializer.
-        var storedType = property.FindTypeMapping()?.Converter?.ProviderClrType ?? property.ClrType;
-        return BsonSerializerFactory.GetBsonType(storedType);
+        // Type mappings are only available once the model is finalized, so before that use what has been configured.
+        var providerClrType = property.FindTypeMapping() is { } typeMapping
+            ? typeMapping.Converter?.ProviderClrType
+            : property.GetValueConverter()?.ProviderClrType ?? property.GetProviderClrType();
+
+        return BsonSerializerFactory.GetBsonType(providerClrType ?? property.ClrType);
     }
 
     internal static string BsonTypeToString(BsonType type)

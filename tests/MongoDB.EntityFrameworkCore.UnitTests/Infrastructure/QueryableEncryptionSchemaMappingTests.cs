@@ -220,6 +220,25 @@ public static class QueryableEncryptionSchemaMappingTests
             mb.Entity<Animal>().Property(p => p.Kind).HasConversion(k => k.ToString(), s => Enum.Parse<Kind>(s))
                 .IsEncryptedForEquality(Key1)))["bsonType"].AsString);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static void Enum_converted_to_string_is_declared_as_string_before_the_model_is_finalized(bool explicitConverter)
+    {
+        BsonDocument? field = null;
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
+        {
+            var kind = mb.Entity<Animal>().ToCollection("Animals").Property(p => p.Kind).IsEncryptedForEquality(Key1);
+            _ = explicitConverter
+                ? kind.HasConversion(k => k.ToString(), s => Enum.Parse<Kind>(s))
+                : kind.HasConversion<string>();
+            field = QueryableEncryptionSchemaGenerator.GenerateSchemas(mb.Model)["Animals"]["fields"][0].AsBsonDocument;
+        });
+
+        _ = db.Model;
+        Assert.Equal("string", field!["bsonType"].AsString);
+    }
+
     [Fact]
     public static void Range_on_string_converted_to_int_is_accepted_and_declared_as_int()
         => Assert.Equal("int", Assert.Single(Fields(mb =>
