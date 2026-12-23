@@ -89,7 +89,9 @@ internal sealed class BsonDocumentInjectingExpressionVisitor : ExpressionVisitor
                             Expression.TypeAs(
                                 collectionShaperExpression.Projection,
                                 typeof(BsonArray))),
-                        collectionShaperExpression
+                        collectionShaperExpression.Update(
+                            collectionShaperExpression.Projection,
+                            VisitElementIncludes(collectionShaperExpression.InnerShaper))
                     };
 
                     return Expression.Block(
@@ -101,4 +103,14 @@ internal sealed class BsonDocumentInjectingExpressionVisitor : ExpressionVisitor
 
         return base.VisitExtension(extensionExpression);
     }
+
+    /// <summary>
+    /// Visits the navigations included on a collection's element, so that an absent owned reference of the element reads null, as one of
+    /// the query root does. The element's own shaper is left as it is: its document is the parameter of the lambda the elements are
+    /// materialized in, not a variable assigned here.
+    /// </summary>
+    private Expression VisitElementIncludes(Expression elementShaper)
+        => elementShaper is IncludeExpression include
+            ? include.Update(VisitElementIncludes(include.EntityExpression), Visit(include.NavigationExpression))
+            : elementShaper;
 }

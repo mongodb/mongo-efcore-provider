@@ -1611,29 +1611,36 @@ internal sealed partial class MongoProjectionBindingExpressionVisitor : Expressi
     /// <summary>
     /// The shaper for one element of an alias-addressed owned array: wrapped in an <see cref="IncludeExpression"/> per
     /// eager embedded navigation (recursively), as nav-expansion builds it for a whole owned entity; without them a
-    /// nested owned collection would never be populated.
+    /// nested owned collection would never be populated. Those declared on derived types are included too, as nav-expansion does.
     /// </summary>
     private static Expression CreateElementShaperWithOwnedIncludes(IEntityType elementType, EntityProjectionExpression elementProjection)
     {
         Expression shaper = CreateNullableEntityShaper(elementType, elementProjection);
-        foreach (var nested in elementType.GetNavigations().Where(n => n.IsEagerLoaded && n.IsEmbedded()))
+        foreach (var nested in elementType.GetNavigations().Concat(elementType.GetDerivedNavigations())
+                     .Where(n => n.IsEagerLoaded && n.IsEmbedded()))
         {
-            Expression nestedShaper = elementProjection.BindNavigation(nested) switch
-            {
-                ObjectArrayProjectionExpression array => new CollectionShaperExpression(
-                    array,
-                    CreateElementShaperWithOwnedIncludes(nested.TargetEntityType, array.InnerProjection),
-                    nested,
-                    nested.TargetEntityType.ClrType),
-                EntityProjectionExpression reference => CreateElementShaperWithOwnedIncludes(nested.TargetEntityType, reference),
-                _ => throw new InvalidOperationException($"Unable to bind owned navigation '{nested.Name}' of '{elementType.DisplayName()}'.")
-            };
-
-            shaper = new IncludeExpression(shaper, nestedShaper, nested);
+            shaper = new IncludeExpression(shaper, CreateOwnedNavigationShaper(nested, elementProjection), nested);
         }
 
         return shaper;
     }
+
+    /// <summary>
+    /// The shaper for the owned navigation <paramref name="navigation"/> of the entity read from <paramref name="ownerProjection"/>, with the
+    /// owned type's own eager embedded navigations included.
+    /// </summary>
+    private static Expression CreateOwnedNavigationShaper(INavigation navigation, EntityProjectionExpression ownerProjection)
+        => ownerProjection.BindNavigation(navigation) switch
+        {
+            ObjectArrayProjectionExpression array => new CollectionShaperExpression(
+                array,
+                CreateElementShaperWithOwnedIncludes(navigation.TargetEntityType, array.InnerProjection),
+                navigation,
+                navigation.TargetEntityType.ClrType),
+            EntityProjectionExpression reference => CreateElementShaperWithOwnedIncludes(navigation.TargetEntityType, reference),
+            _ => throw new InvalidOperationException(
+                $"Unable to bind owned navigation '{navigation.Name}' of '{ownerProjection.EntityType.DisplayName()}'.")
+        };
 
     /// <summary>
     /// A nullable shaper for <paramref name="entityType"/> reading its value buffer from <paramref name="projection"/>.

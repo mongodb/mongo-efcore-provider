@@ -95,7 +95,7 @@ These entries appear in `// Fails:` comments without an `EF-` or `CSHARP-` refer
 | --- | --- | --- |
 | EF-X001 | Sub-query selection across DbSets is not translated | 141 |
 | EF-X002 | Provider throws a different exception than the EF translation-failure message | 48 |
-| EF-X003 | Driver-level feature gaps surfaced as test failures | 9 |
+| EF-X003 | Driver-level feature gaps surfaced as test failures | 8 |
 | EF-X004 | ~~Float `Sum`/`Average` truncation (likely duplicate of EF-228)~~ — resolved, no remaining tags | 0 |
 | EF-X005 | BSON document missing nested required reference (AdHoc JSON) | 2 |
 | EF-X006 | MongoDB `DateTimeKind` round-trip handling | 1 |
@@ -113,7 +113,7 @@ These entries appear in `// Fails:` comments without an `EF-` or `CSHARP-` refer
 | EF-X018 | RightJoin not supported | 5 |
 | EF-X019 | Include on keyless entity not supported (no primary key for $lookup join) | 2 |
 | EF-X020 | ~~Cross-collection Include/join/navigation not translated on EF8/EF9 (works on EF10)~~ — resolved, no remaining tags | 0 |
-| EF-X021 | Filtered Include / query filter on cross-collection target not translated | 0 |
+| EF-X021 | Filtered Include / query filter on cross-collection target not translated | 2 |
 | EF-X022 | Join/GroupJoin whose inner source is a filtered or ordered sub-query is rejected | 18 |
 | EF-X023 | GroupJoin shapes not translated | 9 |
 | EF-X024 | `Where`/entity materialization over a flattened multi-join chain onto ambiguous same-navigation or navigation-less siblings is not translated | 2 |
@@ -130,7 +130,7 @@ Affected: ~48 tests. EF's base tests expect `InvalidOperationException` with EF'
 
 ### EF-X003 — Driver-level feature gaps surfaced as test failures
 Comment patterns: `// Fails: Unsupported by driver EF-X003`, `// Fails: Reverse not supported by driver EF-X003`, `// Fails: Limited support on client evaluation EF-X003`.
-Affected: ~9 tests. These are MongoDB C# Driver gaps (the driver does not implement a particular LINQ-to-MQL translation). Many likely fold into existing `CSHARP-*` tickets; a single umbrella issue would let the provider track its dependency on driver work.
+Affected: ~8 tests. These are MongoDB C# Driver gaps (the driver does not implement a particular LINQ-to-MQL translation). Many likely fold into existing `CSHARP-*` tickets; a single umbrella issue would let the provider track its dependency on driver work.
 
 ### EF-X004 — Float `Sum`/`Average` truncation (likely duplicate of EF-228) — **resolved**
 Status: no `// Fails:` tags remain in the spec tests and the formerly-failing tests pass; the text below is historical.
@@ -361,9 +361,8 @@ With all five un-skipped, the full spec suite is **green on all three EF version
 
 ### EF-X021 — Filtered Include / query filter on cross-collection target not translated
 Comment pattern: `// Fails: Filtered Include / query-filter predicate on a cross-collection $lookup target is not translated EF-X021`.
-Affected: 0 spec overrides today (no specification test currently exercises a *filtered* cross-collection Include
-with a predicate, nor a `HasQueryFilter` on a cross-collection dependent — `Filtered_include_with_multiple_ordering`
-only uses OrderBy/Skip/Take, which *are* translated). Tracked because the provider now **fails loudly** for these
+Affected: 2 spec overrides, `NorthwindQueryFiltersQueryMongoTest.Include_query` and `Included_one_to_many_query_with_client_eval`, where
+the dependent has a `HasQueryFilter` (`Filtered_include_with_multiple_ordering` only uses OrderBy/Skip/Take, which *are* translated). Tracked because the provider now **fails loudly** for these
 shapes instead of silently dropping the predicate. A user filtered-Include predicate
 (`.Include(c => c.Orders.Where(o => ...))`) and a dependent-side `HasQueryFilter` (soft-delete / multi-tenant) both
 lower to a `Where` inside the collection-Include subquery; that `Where` is **not** the synthetic FK-correlation join

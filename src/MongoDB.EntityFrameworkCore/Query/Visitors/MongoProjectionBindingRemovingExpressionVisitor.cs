@@ -852,8 +852,8 @@ internal class MongoProjectionBindingRemovingExpressionVisitor : ExpressionVisit
     {
         // Redirect only when nested under a collection Include (parent RootReference is for a non-root entity whose element
         // document is bound); top-level Includes and driver-native LeftJoin chains read from the absolute root.
-        if (accessExpression.AccessExpression is RootReferenceExpression { EntityType: var parentType }
-            && parentType != _queryExpression.CollectionExpression.EntityType
+        if (accessExpression.AccessExpression is RootReferenceExpression { EntityType: var parentType, Identity: var parentIdentity }
+            && (parentIdentity is not null || parentType != _queryExpression.CollectionExpression.EntityType)
             && _projectionBindings.TryGetValue(accessExpression.AccessExpression, out var elementDocument))
         {
             return elementDocument;

@@ -61,6 +61,13 @@ Scope, joins, grouping:
 
 - **Scope resolves by parameter identity (`ReferenceEquals`), never member name** (shared property names across types is
   the regression). Primitive: `MongoExpressionTranslator.TryBeginOwnedHopWalk`.
+- **An included collection's subquery is applied whole or refused** (`ExtractFilteredIncludePipeline`); the walk never ends early.
+  The user's operators and the target's `HasQueryFilter` are below the `Select` nav-expansion adds for owned types and
+  ThenIncludes, and below the `Join`/`LeftJoin` of a reference, so stopping there dropped them. Only the one FK correlation is skipped;
+  on EF8/EF9 a query parameter is a `ParameterExpression` and must not be taken for the parent.
+- **An included element's shaper includes its owned navigations** (`WrapWithNestedCollectionIncludes`). Without them a tracked element
+  overwrites its stored owned data on the next save. Its `RootReferenceExpression` has an identity (`CreateIncludedArrayProjection`),
+  because the query root may be of the same type.
 - **Collection Include over a join scope** is native only on the root scope. A join holding the Include's
   `_lookup_<Nav>` alias would be collapsed into it by `AddLookup`; renames use `MongoQueryExpression.GetUnusedLookupAlias`.
   A join level the binding would take as the Include's intermediate
