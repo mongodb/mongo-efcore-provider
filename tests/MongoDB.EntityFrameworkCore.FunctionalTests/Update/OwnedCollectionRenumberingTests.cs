@@ -14,6 +14,7 @@
  */
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using MongoDB.Driver;
 using MongoDB.EntityFrameworkCore.FunctionalTests.Utilities;
 
@@ -30,6 +31,12 @@ public class OwnedCollectionRenumberingTests(TemporaryDatabaseFixture database)
     {
         public Guid Id { get; set; }
         public int Version { get; set; }
+        public List<Line> Lines { get; set; } = [];
+        public Box? Box { get; set; }
+    }
+
+    public class Box
+    {
         public List<Line> Lines { get; set; } = [];
     }
 
@@ -88,6 +95,32 @@ public class OwnedCollectionRenumberingTests(TemporaryDatabaseFixture database)
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Save_after_renumbering_under_owned_reference_succeeds(bool async)
+    {
+        var collection = database.CreateCollection<Root>(values: [async]);
+        var id = Seed(collection);
+
+        using (var db = SingleEntityDbContext.Create(collection, Configure))
+        {
+            var lines = db.Entities.Single(r => r.Id == id).Box!.Lines;
+
+            lines.RemoveAt(0);
+            await Save(db, async);
+
+            lines[0].Subs.Add(new Sub { V = "new" });
+            await Save(db, async);
+            Assert.False(db.ChangeTracker.HasChanges());
+        }
+
+        using var verify = SingleEntityDbContext.Create(collection, Configure);
+        var stored = verify.Entities.Single(r => r.Id == id).Box!.Lines;
+        Assert.Equal(["b", "c"], stored.Select(l => l.Name));
+        Assert.Equal(["b1", "b2", "new"], stored[0].Subs.Select(s => s.V));
+    }
+
+    [Theory]
     [InlineData("RemoveFirstSub", false)]
     [InlineData("RemoveFirstSub", true)]
     public async Task Renumbering_save_can_be_retried_after_it_fails(string edit, bool async)
@@ -121,7 +154,12 @@ public class OwnedCollectionRenumberingTests(TemporaryDatabaseFixture database)
     private static Guid Seed(IMongoCollection<Root> collection)
     {
         using var db = SingleEntityDbContext.Create(collection, Configure);
-        var root = new Root { Id = Guid.NewGuid(), Lines = [NewLine("a"), NewLine("b"), NewLine("c")] };
+        var root = new Root
+        {
+            Id = Guid.NewGuid(),
+            Lines = [NewLine("a"), NewLine("b"), NewLine("c")],
+            Box = new Box { Lines = [NewLine("a"), NewLine("b"), NewLine("c")] }
+        };
         db.Add(root);
         db.SaveChanges();
         return root.Id;
@@ -148,11 +186,14 @@ public class OwnedCollectionRenumberingTests(TemporaryDatabaseFixture database)
     private static void Configure(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Root>().Property(r => r.Version).IsConcurrencyToken();
-        modelBuilder.Entity<Root>().OwnsMany(r => r.Lines, l =>
-        {
-            l.OwnsOne(x => x.Extra);
-            l.OwnsMany(x => x.Subs);
-        });
+        modelBuilder.Entity<Root>().OwnsMany(r => r.Lines, ConfigureLine);
+        modelBuilder.Entity<Root>().OwnsOne(r => r.Box, box => box.OwnsMany(b => b.Lines, ConfigureLine));
+    }
+
+    private static void ConfigureLine<TOwner>(OwnedNavigationBuilder<TOwner, Line> line) where TOwner : class
+    {
+        line.OwnsOne(x => x.Extra);
+        line.OwnsMany(x => x.Subs);
     }
 
     private static Line NewLine(string name)

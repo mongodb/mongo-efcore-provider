@@ -14,6 +14,7 @@
  */
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -88,7 +89,7 @@ public class MongoDatabaseWrapper : Database
         AddEntriesPromotedDuringSave(entries);
 
         var result = WriteUpdates(updates, rootEntries.Count);
-        AddRenumberedEntries(entries);
+        AddRenumberedEntries(entries, rootEntries);
         return result;
     }
 
@@ -142,7 +143,7 @@ public class MongoDatabaseWrapper : Database
         AddEntriesPromotedDuringSave(entries);
 
         var result = await WriteUpdatesAsync(updates, rootEntries.Count, cancellationToken).ConfigureAwait(false);
-        AddRenumberedEntries(entries);
+        AddRenumberedEntries(entries, rootEntries);
         return result;
     }
 
@@ -514,20 +515,38 @@ public class MongoDatabaseWrapper : Database
     /// the entry. Call only after the writes succeed: EF discards the held-aside values of the listed entries when a
     /// save fails, which would leave the temporary ordinal behind and stop the save being retried.
     /// </summary>
-    private static void AddRenumberedEntries(IList<IUpdateEntry> entries)
+    private static void AddRenumberedEntries(IList<IUpdateEntry> entries, IEnumerable<IUpdateEntry> rootEntries)
     {
-        if (entries.Count == 0) return;
-
-        var stateManager = ((InternalEntityEntry)entries[0]).StateManager;
-
-        foreach (var entry in stateManager.GetEntriesForState(unchanged: true))
+        foreach (var root in rootEntries)
         {
-            // Renumbering leaves the temporary ordinal in the property itself and holds the new one aside.
-            if (!entry.EntityType.IsDocumentRoot()
-                && MongoUpdate.FindOrdinalKeyProperty(entry.EntityType) is { } ordinal
-                && !Equals(entry.ReadPropertyValue(ordinal), entry.GetCurrentValue(ordinal)))
+            // Only an update renumbers: an insert's owned entries are all Added, and a delete writes none.
+            if (root.EntityState == EntityState.Modified)
             {
-                entries.Add(entry);
+                AddRenumberedDependents(entries, (InternalEntityEntry)root);
+            }
+        }
+    }
+
+    private static void AddRenumberedDependents(IList<IUpdateEntry> entries, InternalEntityEntry owner)
+    {
+        foreach (var navigation in MongoUpdate.GetEmbeddedNavigations(owner.EntityType))
+        {
+            var value = owner.GetCurrentValue(navigation);
+            if (value == null) continue;
+
+            foreach (var dependent in navigation.IsCollection ? (IEnumerable)value : new[] { value })
+            {
+                var entry = owner.StateManager.TryGetEntry(dependent, navigation.ForeignKey.DeclaringEntityType)!;
+
+                // Renumbering leaves the temporary ordinal in the property itself and holds the new one aside.
+                if (entry.EntityState == EntityState.Unchanged
+                    && MongoUpdate.FindOrdinalKeyProperty(entry.EntityType) is { } ordinal
+                    && !Equals(entry.ReadPropertyValue(ordinal), entry.GetCurrentValue(ordinal)))
+                {
+                    entries.Add(entry);
+                }
+
+                AddRenumberedDependents(entries, entry);
             }
         }
     }

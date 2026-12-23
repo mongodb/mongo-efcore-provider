@@ -277,18 +277,15 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         serializationInfo.Serializer.Serialize(root, value);
     }
 
+    internal static IEnumerable<INavigation> GetEmbeddedNavigations(IEntityType entityType)
+        => entityType.GetNavigations().Where(n
+            => n.ForeignKey.IsOwnership && !n.IsOnDependent && !n.ForeignKey.DeclaringEntityType.IsDocumentRoot());
+
     private static void WriteOwnedEntities(IBsonWriter writer, IUpdateEntry entry)
     {
-        foreach (var navigation in entry.EntityType.GetNavigations())
+        foreach (var navigation in GetEmbeddedNavigations(entry.EntityType))
         {
             var fk = navigation.ForeignKey;
-            if (!fk.IsOwnership
-                || navigation.IsOnDependent
-                || fk.DeclaringEntityType.IsDocumentRoot())
-            {
-                continue;
-            }
-
             writer.WriteName(navigation.TargetEntityType.GetContainingElementName());
             var embeddedValue = entry.GetCurrentValue(navigation);
 
