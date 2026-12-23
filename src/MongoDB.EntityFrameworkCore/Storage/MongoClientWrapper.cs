@@ -109,7 +109,8 @@ public class MongoClientWrapper : IMongoClientWrapper
             // Set the log action before executing so the MQL is logged even if the server throws. Log the
             // native stages directly; the driver Provider never translated anything, so its LoggedStages is empty.
             var loggedStages = stages as BsonDocument[] ?? stages.ToArray();
-            log = () => _commandLogger.ExecutedMqlQuery(executableQuery.CollectionNamespace, loggedStages);
+            log = () => _commandLogger.ExecutedMqlQuery(
+                executableQuery.CollectionNamespace, loggedStages, executableQuery.AggregateOptions?.Comment);
             if (executableQuery.Streaming)
             {
                 Debug.Assert(executableQuery.OutputSerializer != null, "Streaming native path requires output serializer.");
@@ -121,16 +122,16 @@ public class MongoClientWrapper : IMongoClientWrapper
                 PipelineDefinition<BsonDocument, BsonDocument> basePipe = loggedStages;
                 var typedPipeline = basePipe.As((IBsonSerializer<T>)executableQuery.OutputSerializer);
                 var typedCursor = executableQuery.Session is { } typedSession
-                    ? entityCollection.Aggregate(typedSession, typedPipeline)
-                    : entityCollection.Aggregate(typedPipeline);
+                    ? entityCollection.Aggregate(typedSession, typedPipeline, executableQuery.AggregateOptions)
+                    : entityCollection.Aggregate(typedPipeline, executableQuery.AggregateOptions);
                 return typedCursor.ToEnumerable();
             }
 
             var collection = Database.GetCollection<BsonDocument>(executableQuery.CollectionNamespace.CollectionName);
             PipelineDefinition<BsonDocument, BsonDocument> pipeline = loggedStages;
             var cursor = executableQuery.Session is { } session
-                ? collection.Aggregate(session, pipeline)
-                : collection.Aggregate(pipeline);
+                ? collection.Aggregate(session, pipeline, executableQuery.AggregateOptions)
+                : collection.Aggregate(pipeline, executableQuery.AggregateOptions);
             Debug.Assert(typeof(T) == typeof(BsonDocument), "Non-streaming native path yields BsonDocument.");
             return (IEnumerable<T>)cursor.ToEnumerable();
         }

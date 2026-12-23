@@ -39,12 +39,10 @@ public class NorthwindQueryTaggingQueryMongoTest : NorthwindQueryTaggingQueryTes
     {
         base.Single_query_tag();
 
-        // Fails: TagWith EF-153
-        Assert.DoesNotContain("Yanni", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+Options: { "comment" : "Yanni" }
 """);
     }
 
@@ -52,13 +50,10 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
     {
         base.Single_query_multiple_tags();
 
-        // Fails: TagWith EF-153
-        Assert.DoesNotContain("Yanni", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Enya", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+Options: { "comment" : "Yanni\nEnya" }
 """);
     }
 
@@ -69,10 +64,6 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
             "The LINQ expression",
             Assert.Throws<InvalidOperationException>(() => base.Tags_on_subquery()).Message);
 
-        // Fails: TagWith EF-153
-        Assert.DoesNotContain("Yanni", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Laurel", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-
         AssertMql(
 );
     }
@@ -81,12 +72,10 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
     {
         base.Duplicate_tags();
 
-        // Fails: TagWith EF-153
-        Assert.DoesNotContain("Yanni", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+Options: { "comment" : "Yanni" }
 """);
     }
 
@@ -96,6 +85,7 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }, { "$limit" : 1 }
+Options: { "comment" : "Yanni" }
 """);
     }
 
@@ -103,12 +93,10 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$lookup" : { "from" : "Orders", "local
     {
         base.Tag_on_scalar_query();
 
-        // Fails: TagWith EF-153
-        Assert.DoesNotContain("Yanni", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-
         AssertMql(
             """
 Orders.{ "$sort" : { "_id" : 1 } }, { "$project" : { "_v" : "$OrderDate", "_id" : 0 } }, { "$limit" : 1 }
+Options: { "comment" : "Yanni" }
 """);
     }
 
@@ -116,14 +104,10 @@ Orders.{ "$sort" : { "_id" : 1 } }, { "$project" : { "_v" : "$OrderDate", "_id" 
     {
         base.Single_query_multiline_tag();
 
-        // Fails: TagWith EF-153
-        Assert.DoesNotContain("Yanni", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("AND", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Laurel", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+Options: { "comment" : "Yanni\nAND\nLaurel" }
 """);
     }
 
@@ -131,18 +115,10 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
     {
         base.Single_query_multiple_multiline_tag();
 
-        // Fails: TagWith EF-153
-        Assert.DoesNotContain("Yanni", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("AND", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Laurel", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Yet", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Another", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Multiline", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Tag", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+Options: { "comment" : "Yanni\nAND\nLaurel\nYet\nAnother\nMultiline\nTag" }
 """);
     }
 
@@ -150,14 +126,10 @@ Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
     {
         base.Single_query_multiline_tag_with_empty_lines();
 
-        // Fails: TagWith EF-153
-        Assert.DoesNotContain("Yanni", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("AND", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-        Assert.DoesNotContain("Laurel", string.Join('|', Fixture.TestMqlLoggerFactory.MqlStatements));
-
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
+Options: { "comment" : "Yanni\n\nAND\n\nLaurel" }
 """);
     }
 

@@ -50,6 +50,27 @@ public class MongoQueryEventData : EventData
     }
 
     /// <summary>
+    /// Constructs the event payload.
+    /// </summary>
+    /// <param name="eventDefinition">The event definition.</param>
+    /// <param name="messageGenerator">A delegate that generates a log message for this event.</param>
+    /// <param name="collectionNamespace">The <see cref="CollectionNamespace"/> being queried.</param>
+    /// <param name="queryMql">The MQL representing the query.</param>
+    /// <param name="queryComment">The comment sent with the query (its tags), or <see langword="null"/>.</param>
+    /// <param name="logSensitiveData">Indicates whether the application allows logging of sensitive data.</param>
+    public MongoQueryEventData(
+        EventDefinitionBase eventDefinition,
+        Func<EventDefinitionBase, EventData, string> messageGenerator,
+        CollectionNamespace collectionNamespace,
+        string queryMql,
+        string? queryComment,
+        bool logSensitiveData)
+        : this(eventDefinition, messageGenerator, collectionNamespace, queryMql, logSensitiveData)
+    {
+        QueryComment = queryComment;
+    }
+
+    /// <summary>
     /// The <see cref="CollectionNamespace"/> being queried.
     /// </summary>
     public virtual CollectionNamespace CollectionNamespace { get; }
@@ -58,6 +79,12 @@ public class MongoQueryEventData : EventData
     /// The MQL representing the query.
     /// </summary>
     public virtual string QueryMql { get; }
+
+    /// <summary>
+    /// The comment sent with the query, built from its tags (<c>TagWith</c>), or <see langword="null"/> when the query
+    /// has no tags.
+    /// </summary>
+    public virtual string? QueryComment { get; }
 
     /// <summary>
     /// Indicates whether the application allows logging of sensitive data.
