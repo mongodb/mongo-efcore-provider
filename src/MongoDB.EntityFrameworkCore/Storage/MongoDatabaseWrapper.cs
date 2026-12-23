@@ -149,6 +149,11 @@ public class MongoDatabaseWrapper : Database
         }
 
         // Implicit transaction mode
+        // The commit and rollback don't take the caller's token, so cancelling can't leave the transaction open on the server or
+        // report a completed save as cancelled. The trade-off is that the caller can't interrupt them if the server hangs: only
+        // the driver's timeouts apply, and SocketTimeout is not set by default.
+        // The check after the writes is only needed here. In an explicit transaction the caller decides whether to commit or roll
+        // back, and without a transaction the writes are already permanent, so throwing would misreport a completed save.
         await using var transaction =
             MongoTransaction.Start(session, _currentDbContext.Context, true, _transactionOptions, null, _transactionLogger);
 
@@ -162,14 +167,13 @@ public class MongoDatabaseWrapper : Database
         }
         catch
         {
-            // Not the caller's token: if that is what was cancelled the driver would never send abortTransaction, and the
-            // server would keep the transaction and its locks until transactionLifetimeLimitSeconds.
+            // Given a cancelled token the driver would never send abortTransaction, and the server would keep the transaction
+            // and its locks until transactionLifetimeLimitSeconds.
             await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 
-        // Not the caller's token: cancelling a commit can't undo it. If it was already sent the changes are saved, though the
-        // save would report being cancelled; if not, the server would keep the transaction and its locks.
+        // Cancelling a commit can't undo it: once it is sent the changes are saved, whatever the caller is told.
         await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
         return result;
     }
