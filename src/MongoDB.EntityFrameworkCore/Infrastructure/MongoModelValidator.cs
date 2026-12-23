@@ -406,6 +406,59 @@ public class MongoModelValidator : ModelValidator
             {
                 ValidateEntityQueryableEncryption(entityType, "", false, false, usedDataKeys, logger);
             }
+
+            if (collection.Skip(1).Any())
+            {
+                ValidateSharedCollectionQueryableEncryption(collection.Key, collection);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Validate that entity types sharing a collection agree on how its encrypted elements are stored, as
+    /// MongoDB Queryable Encryption is configured for a collection and not for each entity type.
+    /// </summary>
+    /// <param name="collectionName">The name of the collection the entity types share.</param>
+    /// <param name="entityTypes">The <see cref="IEntityType"/>s stored at the root of the collection's documents.</param>
+    /// <exception cref="InvalidOperationException">Thrown when the entity types have conflicting configurations for an encrypted element.</exception>
+    private static void ValidateSharedCollectionQueryableEncryption(
+        string collectionName,
+        IEnumerable<IEntityType> entityTypes)
+    {
+        // Generating the schema throws if an element is encrypted differently by two of the entity types.
+        var encryptedTypes = QueryableEncryptionSchemaGenerator.GenerateSchema(collectionName, entityTypes)["fields"].AsBsonArray
+            .ToDictionary(f => f["path"].AsString, f => f["bsonType"].AsString);
+
+        if (encryptedTypes.Count == 0) return;
+
+        foreach (var entityType in entityTypes)
+        {
+            ValidateUnencryptedProperties(entityType, "");
+        }
+
+        // An element encrypted by one entity type is encrypted for all of them, including those that map it to a property
+        // without encryption configured. That works when the stored types match, otherwise writes would be rejected.
+        void ValidateUnencryptedProperties(IEntityType entityType, string pathPrefix)
+        {
+            foreach (var property in entityType.GetProperties())
+            {
+                if (property.GetQueryableEncryptionType() == null
+                    && encryptedTypes.TryGetValue(pathPrefix + property.GetElementName(), out var encryptedType)
+                    && BsonTypeHelper.BsonTypeToString(BsonTypeHelper.GetBsonType(property)) is var storedType
+                    && storedType != encryptedType)
+                {
+                    throw new InvalidOperationException(
+                        PropertyOnEntity(property) +
+                        $" is stored as '{storedType}' but another entity type in collection '{collectionName}' encrypts the same element as '{encryptedType}'." +
+                        " Entity types sharing a collection must store an encrypted element as the same type.");
+                }
+            }
+
+            foreach (var navigation in entityType.GetNavigations().Where(n => n.IsEmbedded()))
+            {
+                ValidateUnencryptedProperties(navigation.TargetEntityType,
+                    pathPrefix + navigation.TargetEntityType.GetContainingElementName() + ".");
+            }
         }
     }
 
