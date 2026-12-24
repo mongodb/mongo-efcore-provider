@@ -85,8 +85,14 @@ public class MongoDatabaseWrapper : Database
 
         var rootEntries = GetAllChangedRootEntries(entries);
         var updates = MongoUpdate.CreateAll(rootEntries).ToList();
-        AddEntriesPromotedDuringSave(entries);
 
+        var result = WriteUpdates(updates, rootEntries.Count);
+        AssignOrdinals(entries, rootEntries);
+        return result;
+    }
+
+    private int WriteUpdates(List<MongoUpdate> updates, int rootCount)
+    {
         // Explicit transaction mode
         if (_transactionManager.CurrentTransaction is MongoTransaction mongoTransaction)
         {
@@ -96,7 +102,7 @@ public class MongoDatabaseWrapper : Database
         using var session = _mongoClient.StartSession();
 
         // No transaction mode
-        if (!ShouldUseImplicitTransaction(rootEntries.Count))
+        if (!ShouldUseImplicitTransaction(rootCount))
         {
             return WriteBatches(updates, session);
         }
@@ -132,8 +138,14 @@ public class MongoDatabaseWrapper : Database
 
         var rootEntries = GetAllChangedRootEntries(entries);
         var updates = MongoUpdate.CreateAll(rootEntries).ToList();
-        AddEntriesPromotedDuringSave(entries);
 
+        var result = await WriteUpdatesAsync(updates, rootEntries.Count, cancellationToken).ConfigureAwait(false);
+        AssignOrdinals(entries, rootEntries);
+        return result;
+    }
+
+    private async Task<int> WriteUpdatesAsync(List<MongoUpdate> updates, int rootCount, CancellationToken cancellationToken)
+    {
         // Explicit transaction mode
         if (_transactionManager.CurrentTransaction is MongoTransaction mongoTransaction)
         {
@@ -143,7 +155,7 @@ public class MongoDatabaseWrapper : Database
         using var session = await _mongoClient.StartSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // No transaction mode
-        if (!ShouldUseImplicitTransaction(rootEntries.Count))
+        if (!ShouldUseImplicitTransaction(rootCount))
         {
             return await WriteBatchesAsync(updates, session, cancellationToken).ConfigureAwait(false);
         }
@@ -475,7 +487,7 @@ public class MongoDatabaseWrapper : Database
 
     /// <summary>
     /// Adds any entries that were promoted to Modified during save preparation
-    /// (root entity promotion and FK cascade from ordinal key reassignment)
+    /// (FK cascade from ordinal key reassignment)
     /// into the entries list so EF Core's AcceptAllChanges will reset them after save.
     /// </summary>
     private static void AddEntriesPromotedDuringSave(IList<IUpdateEntry> entries)
@@ -492,6 +504,24 @@ public class MongoDatabaseWrapper : Database
                 entries.Add(entry);
             }
         }
+    }
+
+    /// <summary>
+    /// Brings the tracked keys of owned entries up to date with what was written. Call only after the writes succeed.
+    /// </summary>
+    private static void AssignOrdinals(IList<IUpdateEntry> entries, IEnumerable<IUpdateEntry> rootEntries)
+    {
+        foreach (var root in rootEntries)
+        {
+            // A delete writes no owned entries
+            if (root.EntityState is EntityState.Added or EntityState.Modified)
+            {
+                MongoUpdate.AssignOrdinals((InternalEntityEntry)root, entries);
+            }
+        }
+
+        // Renumbering cascades to foreign keys, which promotes entries to Modified
+        AddEntriesPromotedDuringSave(entries);
     }
 
     private static IUpdateEntry GetRootEntry(InternalEntityEntry entry)
