@@ -24,6 +24,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking.Internal;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update;
 using MongoDB.Bson;
@@ -83,8 +84,8 @@ public class MongoDatabaseWrapper : Database
     {
         MongoTransactionEnlistmentManager.EnsureNoAmbientTransaction();
 
-        var rootEntries = GetAllChangedRootEntries(entries);
-        var updates = MongoUpdate.CreateAll(rootEntries).ToList();
+        var rootEntries = GetAllChangedRootEntries(entries, out var changedOwnerships);
+        var updates = MongoUpdate.CreateAll(rootEntries, changedOwnerships).ToList();
 
         var result = WriteUpdates(updates, rootEntries.Count);
         AssignOrdinals(entries, rootEntries);
@@ -136,8 +137,8 @@ public class MongoDatabaseWrapper : Database
     {
         MongoTransactionEnlistmentManager.EnsureNoAmbientTransaction();
 
-        var rootEntries = GetAllChangedRootEntries(entries);
-        var updates = MongoUpdate.CreateAll(rootEntries).ToList();
+        var rootEntries = GetAllChangedRootEntries(entries, out var changedOwnerships);
+        var updates = MongoUpdate.CreateAll(rootEntries, changedOwnerships).ToList();
 
         var result = await WriteUpdatesAsync(updates, rootEntries.Count, cancellationToken).ConfigureAwait(false);
         AssignOrdinals(entries, rootEntries);
@@ -451,20 +452,39 @@ public class MongoDatabaseWrapper : Database
     /// directly modified themselves or indirectly modified by one of the entries they own.
     /// </summary>
     /// <param name="entries">The list of modified <see cref="IUpdateEntry"/> as determined by EF Core.</param>
+    /// <param name="changedOwnerships">
+    /// For each modified root that only needs its changed owned data written, the ownerships with changes beneath them.
+    /// </param>
     /// <returns>The actual list of changed root entities as required by MongoDB.</returns>
-    private static HashSet<IUpdateEntry> GetAllChangedRootEntries(IList<IUpdateEntry> entries)
+    private static HashSet<IUpdateEntry> GetAllChangedRootEntries(
+        IList<IUpdateEntry> entries,
+        out Dictionary<IUpdateEntry, HashSet<IForeignKey>> changedOwnerships)
     {
         var changedRootEntries = new HashSet<IUpdateEntry>(entries);
+
+        // Before any root is promoted below, so that only roots that were already Modified are tested.
+        changedOwnerships = entries
+            .Where(e => e.EntityState == EntityState.Modified
+                        && e.EntityType.IsDocumentRoot()
+                        && !MongoUpdate.IsMarkedModified(e))
+            .ToDictionary(e => e, _ => new HashSet<IForeignKey>());
+
         List<IUpdateEntry>? promotedRoots = null;
         foreach (var entry in entries)
         {
             if (!entry.EntityType.IsDocumentRoot())
             {
-                var root = GetRootEntry((InternalEntityEntry)entry);
+                var (root, ownership) = GetRootEntry((InternalEntityEntry)entry);
                 if (root.EntityState == EntityState.Unchanged)
                 {
                     root.EntityState = EntityState.Modified;
                     (promotedRoots ??= []).Add(root);
+                    changedOwnerships.Add(root, []);
+                }
+
+                if (entry.EntityState != EntityState.Unchanged && changedOwnerships.TryGetValue(root, out var changed))
+                {
+                    changed.Add(ownership);
                 }
 
                 changedRootEntries.Remove(entry);
@@ -524,13 +544,13 @@ public class MongoDatabaseWrapper : Database
         AddEntriesPromotedDuringSave(entries);
     }
 
-    private static IUpdateEntry GetRootEntry(InternalEntityEntry entry)
+    private static (IUpdateEntry Root, IForeignKey Ownership) GetRootEntry(InternalEntityEntry entry)
     {
         while (true)
         {
             var stateManager = entry.StateManager;
-            var ownership = entry.EntityType.FindOwnership();
-            if (ownership == null) return entry;
+            // Only called for entries that are not document roots, which all have an owner.
+            var ownership = entry.EntityType.FindOwnership()!;
 
             var principal = stateManager.FindPrincipal(entry, ownership);
             if (principal == null)
@@ -541,7 +561,7 @@ public class MongoDatabaseWrapper : Database
                     }', but there is no tracked entity of this type with the corresponding key value.");
             }
 
-            if (principal.EntityType.IsDocumentRoot()) return principal;
+            if (principal.EntityType.IsDocumentRoot()) return (principal, ownership);
             entry = principal;
         }
     }

@@ -73,16 +73,42 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
     /// <see cref="IUpdateEntry"/>.
     /// </summary>
     /// <param name="entries">The EF Core-supplied <see cref="IUpdateEntry"/> to process.</param>
+    /// <param name="changedOwnerships">
+    /// For each modified root that only needs its changed owned data written, the ownerships with changes beneath them. All
+    /// owned data is written for a root that is not a key here.
+    /// </param>
     /// <returns>An enumeration of <see cref="MongoUpdate"/> that corresponds to these updates.</returns>
-    public static IEnumerable<MongoUpdate> CreateAll(IEnumerable<IUpdateEntry> entries)
-        => entries.Select(Create).OfType<MongoUpdate>();
+    public static IEnumerable<MongoUpdate> CreateAll(
+        IEnumerable<IUpdateEntry> entries,
+        IReadOnlyDictionary<IUpdateEntry, HashSet<IForeignKey>>? changedOwnerships = null)
+        => entries.Select(e => Create(e, changedOwnerships?.GetValueOrDefault(e))).OfType<MongoUpdate>();
 
-    private static MongoUpdate? Create(IUpdateEntry entry)
+    /// <summary>
+    /// <see langword="true"/> if the modified <paramref name="entry"/> was marked modified as a whole, for example by
+    /// <see cref="DbContext.Update"/>, rather than having some of its properties changed. Its owned data is then all written,
+    /// as a disconnected entity has no entries to show which owned data was removed.
+    /// </summary>
+    public static bool IsMarkedModified(IUpdateEntry entry)
+    {
+        var properties = entry.EntityType.GetProperties()
+            .Where(p => !p.IsPrimaryKey()
+                        && p.GetAfterSaveBehavior() == PropertySaveBehavior.Save
+                        && (p.ValueGenerated & ValueGenerated.OnUpdate) == 0)
+            .ToArray();
+
+        // Changing every property marks them all too, but then each differs from its original value.
+        return properties.Length == 0
+               || (properties.All(entry.IsModified)
+                   && properties.Any(p => !MongoUniqueValueOrderer.CanHaveOriginalValue(entry, p)
+                                          || p.GetValueComparer().Equals(entry.GetOriginalValue(p), entry.GetCurrentValue(p))));
+    }
+
+    private static MongoUpdate? Create(IUpdateEntry entry, HashSet<IForeignKey>? changedOwnerships)
         => entry.EntityState switch
         {
             EntityState.Added => ConvertAdded(entry),
             EntityState.Deleted => ConvertDeleted(entry),
-            EntityState.Modified => ConvertModified(entry),
+            EntityState.Modified => ConvertModified(entry, changedOwnerships),
             EntityState.Detached => null,
             EntityState.Unchanged => null,
             _ => throw new NotSupportedException($"Unexpected entity state: {entry.EntityState}.")
@@ -113,14 +139,16 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         return new MongoUpdate(entry, new DeleteOneModel<BsonDocument>(CreateWhereFilter(entry)));
     }
 
-    private static MongoUpdate ConvertModified(IUpdateEntry entry)
+    private static MongoUpdate ConvertModified(IUpdateEntry entry, HashSet<IForeignKey>? changedOwnerships)
     {
         var document = new BsonDocument();
         using var writer = new BsonDocumentWriter(document);
 
         var whereFilter = CreateWhereFilter(entry); // Before row version incrementation
         SetStoreGeneratedValues(entry);
-        WriteEntity(writer, entry);
+        WriteEntity(writer, entry, navigationFilter: changedOwnerships == null
+            ? null
+            : n => changedOwnerships.Contains(n.ForeignKey) || IsReordered(entry, n));
 
         var updateDefinition = new BsonDocumentUpdateDefinition<BsonDocument>(new BsonDocument("$set", document));
         return new MongoUpdate(entry, new UpdateOneModel<BsonDocument>(whereFilter, updateDefinition));
@@ -196,7 +224,11 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         }
     }
 
-    private static void WriteEntity(IBsonWriter writer, IUpdateEntry entry, Func<IProperty, bool>? propertyFilter = null)
+    private static void WriteEntity(
+        IBsonWriter writer,
+        IUpdateEntry entry,
+        Func<IProperty, bool>? propertyFilter = null,
+        Func<INavigation, bool>? navigationFilter = null)
     {
         if (propertyFilter == null && entry.EntityState == EntityState.Modified)
         {
@@ -206,7 +238,7 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         writer.WriteStartDocument();
         WriteKeyProperties(writer, entry);
         WriteNonKeyProperties(writer, entry, propertyFilter);
-        WriteOwnedEntities(writer, entry);
+        WriteOwnedEntities(writer, entry, navigationFilter);
         writer.WriteEndDocument();
     }
 
@@ -281,10 +313,47 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         => entityType.GetNavigations().Where(n
             => n.ForeignKey.IsOwnership && !n.IsOnDependent && !n.ForeignKey.DeclaringEntityType.IsDocumentRoot());
 
-    private static void WriteOwnedEntities(IBsonWriter writer, IUpdateEntry entry)
+    // EF does not track the order of a collection, so a reorder changes no entry. It shows as ordinal keys that no longer
+    // match the positions of the items.
+    private static bool IsReordered(IUpdateEntry entry, INavigation navigation)
+    {
+        var value = entry.GetCurrentValue(navigation);
+        if (value == null) return false;
+
+        var stateManager = ((InternalEntityEntry)entry).StateManager;
+        var targetType = navigation.ForeignKey.DeclaringEntityType;
+        var ordinalKeyProperty = navigation.IsCollection ? FindOrdinalKeyProperty(targetType) : null;
+        var ordinal = 1;
+        foreach (var dependent in navigation.IsCollection ? (IEnumerable)value : new[] { value })
+        {
+            var embeddedEntry = stateManager.TryGetEntry(dependent, targetType);
+            // An untracked item cannot be saved. Writing the navigation fails before anything reaches the database, rather
+            // than in AssignOrdinals after the write.
+            if (embeddedEntry == null) return true;
+
+            if (ordinalKeyProperty != null && (int)embeddedEntry.GetCurrentValue(ordinalKeyProperty)! != ordinal++)
+            {
+                return true;
+            }
+
+            if (GetEmbeddedNavigations(embeddedEntry.EntityType).Any(n => IsReordered(embeddedEntry, n)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void WriteOwnedEntities(IBsonWriter writer, IUpdateEntry entry, Func<INavigation, bool>? navigationFilter)
     {
         foreach (var navigation in GetEmbeddedNavigations(entry.EntityType))
         {
+            if (navigationFilter != null && !navigationFilter(navigation))
+            {
+                continue;
+            }
+
             var fk = navigation.ForeignKey;
             writer.WriteName(navigation.TargetEntityType.GetContainingElementName());
             var embeddedValue = entry.GetCurrentValue(navigation);
