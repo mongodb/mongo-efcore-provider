@@ -58,6 +58,7 @@ public static class QueryableEncryptionSchemaMappingTests
         public string CatSecret { get; set; }
         public int Lives { get; set; }
         public Basket Basket { get; set; }
+        public List<Basket> Baskets { get; set; }
     }
 
     class Kennel
@@ -181,6 +182,98 @@ public static class QueryableEncryptionSchemaMappingTests
 
         var exception = Assert.Throws<InvalidOperationException>(() => db.Model);
         Assert.Contains(nameof(Basket), exception.Message);
+        Assert.Contains("'Animals'", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(false, "object")]
+    [InlineData(true, "array")]
+    public static void Tph_sibling_type_with_owned_type_on_encrypted_property_element_is_rejected_by_model_validation(
+        bool isCollection, string storedType)
+    {
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
+        {
+            mb.Entity<Animal>().ToCollection("Animals");
+            mb.Entity<Dog>().Property(p => p.DogSecret).HasElementName("Shared").IsEncryptedForEquality(Key1);
+            MapBasket(mb, isCollection, "Shared");
+        });
+
+        AssertStoredTypeConflict(db, isCollection, storedType, "string");
+    }
+
+    [Fact]
+    public static void Tph_sibling_type_with_owned_collection_on_encrypted_owned_entity_element_is_rejected_by_model_validation()
+    {
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
+        {
+            mb.Entity<Animal>().ToCollection("Animals");
+            mb.Entity<Dog>().OwnsOne(p => p.Kennel, k => k.HasElementName("Shared"));
+            mb.Entity<Dog>().OwnsOne(p => p.Kennel).IsEncrypted(Key1);
+            MapBasket(mb, isCollection: true, "Shared");
+        });
+
+        AssertStoredTypeConflict(db, isCollection: true, "array", "object");
+    }
+
+    [Fact]
+    public static void Tph_sibling_type_with_unencrypted_owned_entity_on_encrypted_owned_entity_element_is_accepted()
+        => Assert.Equal(["Shared"], Paths(mb =>
+        {
+            mb.Entity<Dog>().OwnsOne(p => p.Kennel, k => k.HasElementName("Shared"));
+            mb.Entity<Dog>().OwnsOne(p => p.Kennel).IsEncrypted(Key1);
+            MapBasket(mb, isCollection: false, "Shared");
+        }));
+
+    [Fact]
+    public static void Tph_sibling_type_with_owned_collection_containing_an_encrypted_element_is_rejected_by_model_validation()
+    {
+        using var db = SingleEntityDbContext.Create<Animal>(mb =>
+        {
+            mb.Entity<Animal>().ToCollection("Animals");
+            mb.Entity<Dog>().OwnsOne(p => p.Kennel, k =>
+            {
+                k.HasElementName("Shared");
+                k.Property(p => p.Code).IsEncryptedForEquality(Key1);
+            });
+            MapBasket(mb, isCollection: true, "Shared");
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => db.Model);
+        Assert.Contains(nameof(Cat.Baskets), exception.Message);
+        Assert.Contains("'Shared.Code'", exception.Message);
+        Assert.Contains("'Animals'", exception.Message);
+    }
+
+    [Fact]
+    public static void Tph_sibling_type_with_scalar_where_an_encrypted_element_is_nested_is_accepted()
+        => Assert.Equal(["Shared.Code"], Paths(mb =>
+        {
+            mb.Entity<Dog>().OwnsOne(p => p.Kennel, k =>
+            {
+                k.HasElementName("Shared");
+                k.Property(p => p.Code).IsEncryptedForEquality(Key1);
+            });
+            mb.Entity<Cat>().Property(p => p.CatSecret).HasElementName("Shared");
+        }));
+
+    private static void MapBasket(ModelBuilder mb, bool isCollection, string elementName)
+    {
+        if (isCollection)
+        {
+            mb.Entity<Cat>().Ignore(p => p.Basket).OwnsMany(p => p.Baskets, b => b.HasElementName(elementName));
+        }
+        else
+        {
+            mb.Entity<Cat>().Ignore(p => p.Baskets).OwnsOne(p => p.Basket, b => b.HasElementName(elementName));
+        }
+    }
+
+    private static void AssertStoredTypeConflict(DbContext db, bool isCollection, string storedType, string encryptedType)
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => db.Model);
+        Assert.Contains(isCollection ? nameof(Cat.Baskets) : nameof(Cat.Basket), exception.Message);
+        Assert.Contains($"'{storedType}'", exception.Message);
+        Assert.Contains($"'{encryptedType}'", exception.Message);
         Assert.Contains("'Animals'", exception.Message);
     }
 
