@@ -453,9 +453,15 @@ public class MongoDatabaseCreator(
                         throw new InvalidOperationException(BuildIndexFailureMessage(indexModel, isVector));
                     }
 
-                    var remainingBeforeTimeout = failAfter - DateTime.UtcNow;
-                    if (status != "READY" && remainingBeforeTimeout > TimeSpan.Zero)
+                    if (status != "READY")
                     {
+                        var remainingBeforeTimeout = failAfter - DateTime.UtcNow;
+                        if (remainingBeforeTimeout <= TimeSpan.Zero)
+                        {
+                            throw new InvalidOperationException(
+                                "Index creation timed out. Please create indexes using MongoDB Compass or the mongosh shell.");
+                        }
+
                         if (isVector)
                         {
                             logger.WaitingForVectorIndex(remainingBeforeTimeout);
@@ -466,25 +472,26 @@ public class MongoDatabaseCreator(
                         }
 
                         isReady = false;
-                        Thread.Sleep(delay *= 2);
+                        Thread.Sleep(NextPollDelay(ref delay, remainingBeforeTimeout));
                         break;
                     }
                 }
-
-                if (!isReady && DateTime.UtcNow >= failAfter)
-                {
-                    throw new InvalidOperationException(
-                        "Index creation timed out. Please create indexes using MongoDB Compass or the mongosh shell.");
-                }
             } while (!isReady);
         }
+    }
+
+    // Doubles the delay between status checks, without sleeping past the deadline so that the last check is made at it.
+    private static TimeSpan NextPollDelay(ref int delay, TimeSpan remaining)
+    {
+        var next = TimeSpan.FromMilliseconds(delay *= 2);
+        return next < remaining ? next : remaining;
     }
 
     private static DateTimeOffset CalculateTimeoutDateTime(TimeSpan? timeout)
     {
         timeout ??= TimeSpan.FromSeconds(60);
         return timeout.Value == TimeSpan.Zero
-            ? DateTime.MaxValue
+            ? DateTimeOffset.MaxValue
             : DateTime.UtcNow.Add(timeout.Value);
     }
 
@@ -643,9 +650,15 @@ public class MongoDatabaseCreator(
                         throw new InvalidOperationException(BuildIndexFailureMessage(indexModel, forVectors));
                     }
 
-                    var remainingBeforeTimeout = failAfter - DateTime.UtcNow;
-                    if (status != "READY" && remainingBeforeTimeout > TimeSpan.Zero)
+                    if (status != "READY")
                     {
+                        var remainingBeforeTimeout = failAfter - DateTime.UtcNow;
+                        if (remainingBeforeTimeout <= TimeSpan.Zero)
+                        {
+                            throw new InvalidOperationException(
+                                "Index creation timed out. Please create indexes using MongoDB Compass or the mongosh shell.");
+                        }
+
                         if (forVectors)
                         {
                             logger.WaitingForVectorIndex(remainingBeforeTimeout);
@@ -656,15 +669,9 @@ public class MongoDatabaseCreator(
                         }
 
                         isReady = false;
-                        await Task.Delay(delay *= 2, cancellationToken).ConfigureAwait(false);
+                        await Task.Delay(NextPollDelay(ref delay, remainingBeforeTimeout), cancellationToken).ConfigureAwait(false);
                         break;
                     }
-                }
-
-                if (!isReady && DateTime.UtcNow >= failAfter)
-                {
-                    throw new InvalidOperationException(
-                        "Index creation timed out. Please create indexes using MongoDB Compass or the mongosh shell.");
                 }
             } while (!isReady);
         }

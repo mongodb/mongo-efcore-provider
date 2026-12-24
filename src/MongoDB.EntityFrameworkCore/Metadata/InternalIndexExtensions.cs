@@ -16,6 +16,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using MongoDB.Bson;
@@ -26,6 +27,10 @@ namespace MongoDB.EntityFrameworkCore.Metadata;
 
 internal static class InternalIndexExtensions
 {
+    // CreateIndexOptions has no copy method, and copying member by member would drop any the driver adds later.
+    private static readonly MethodInfo MemberwiseCloneMethod =
+        typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
     // EF11 types an index's properties as IReadOnlyPropertyBase (they may be complex properties); the provider only
     // supports indexes over scalar properties. Index naming runs when the model is finalized, before validation, so
     // reject complex properties here rather than fail with an InvalidCastException.
@@ -56,6 +61,14 @@ internal static class InternalIndexExtensions
 
         return string.Join('_', index.DeclaringEntityType.GetDocumentPath().Concat(parts));
     }
+
+    // Used when a default vector index name is taken by an index on a different path of the same collection. An index
+    // on the document root has no path, so it keeps its name.
+    public static string MakeQualifiedVectorIndexName(this IReadOnlyIndex index)
+        => string.Join('_', index.DeclaringEntityType.GetDocumentPath().Append(index.Name));
+
+    public static string GetFullElementPath(this IReadOnlyIndex index)
+        => string.Join('.', index.DeclaringEntityType.GetDocumentPath().Concat(index.Properties.Select(ElementNameOf)));
 
     public static string MakeIndexName(this IKey key)
     {
@@ -195,7 +208,11 @@ internal static class InternalIndexExtensions
             doc.Add(string.Join('.', path.Append(ElementNameOf(property))), index.GetDescending(propertyIndex++) ? -1 : 1);
         }
 
-        var options = index.GetCreateIndexOptions() ?? new CreateIndexOptions<BsonDocument>();
+        // The configured instance belongs to the caller and may be shared by several indexes, so set defaults on a copy.
+        var configuredOptions = index.GetCreateIndexOptions();
+        var options = configuredOptions == null
+            ? new CreateIndexOptions<BsonDocument>()
+            : (CreateIndexOptions)MemberwiseCloneMethod.Invoke(configuredOptions, null)!;
         options.Name ??= index.Name!;
         options.Unique ??= index.IsUnique;
 
