@@ -113,11 +113,13 @@ Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : 
 
     public override async Task Include_query(bool async)
     {
-        await base.Include_query(async);
-        AssertMql(
-            """
-Customers.{ "$match" : { "CompanyName" : { "$regularExpression" : { "pattern" : "^B", "options" : "s" } } } }, { "$lookup" : { "from" : "Orders", "localField" : "_id", "foreignField" : "CustomerID", "as" : "_lookup_Orders" } }
-""");
+        // Fails: Filtered Include / query filter on cross-collection target not translated EF-X021
+        // The query filter of Order reads its Customer. It was ignored, which happened to be right for this query.
+        Assert.Contains(
+            "could not be translated",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => base.Include_query(async))).Message);
+
+        AssertMql();
     }
 
     public override async Task Include_query_opt_out(bool async)
@@ -239,22 +241,12 @@ Orders.
 
     public override async Task Included_one_to_many_query_with_client_eval(bool async)
     {
-        // Fails: Limited support on client evaluation EF-X003 (driver-LINQ mode throws a wrapped
-        // ExpressionNotSupportedException); native-only mode rejects the shape outright.
-        await Assert.ThrowsAnyAsync<System.Exception>(
-            () => base.Included_one_to_many_query_with_client_eval(async));
+        // Fails: Filtered Include / query filter on cross-collection target not translated EF-X021
+        // The base test expects a refusal too, for the client evaluation in Product's query filter, but compares the whole message, and
+        // the filter of the included OrderDetail is refused first.
+        await Assert.ThrowsAnyAsync<Exception>(() => base.Included_one_to_many_query_with_client_eval(async));
 
-        if (MongoSpecTestHelpers.IsNativeOnly)
-        {
-            AssertMql();
-        }
-        else
-        {
-            AssertMql(
-                """
-                Products.
-                """);
-        }
+        AssertMql();
     }
 
     private void AssertMql(params string[] expected)

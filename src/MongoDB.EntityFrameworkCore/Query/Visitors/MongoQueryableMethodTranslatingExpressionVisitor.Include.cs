@@ -504,11 +504,20 @@ internal sealed partial class MongoQueryableMethodTranslatingExpressionVisitor
     /// <summary>
     /// Whether <paramref name="navigationExpression"/> is, or contains through further embedded hops, an
     /// <see cref="IncludeExpression"/> with a non-embedded navigation: a real <c>ThenInclude</c> past the looked-up document,
-    /// not an owned auto-include living in the same document. Recurses both axes; known shapes are already rejected by the
+    /// not an owned auto-include living in the same document. An include from an element of an owned collection is in the <c>Select</c>
+    /// of that collection's subquery. Recurses both axes; known shapes are already rejected by the
     /// <c>Joins.Count != chain.Count</c> check, so the recursion is defence in depth.
     /// </summary>
-    private static bool HasNonEmbeddedThenInclude(Expression navigationExpression)
+    internal static bool HasNonEmbeddedThenInclude(Expression navigationExpression)
     {
+        if (navigationExpression is MaterializeCollectionNavigationExpression
+            {
+                Subquery: MethodCallExpression { Method.Name: nameof(Queryable.Select) } select
+            })
+        {
+            return HasNonEmbeddedThenInclude(select.Arguments[1].UnwrapLambdaFromQuote().Body);
+        }
+
         if (navigationExpression is not IncludeExpression nested)
         {
             return false;

@@ -354,9 +354,9 @@ public class NativeStreamingNestedShapeTests(TemporaryDatabaseFixture database)
 
         Assert.Equal(
             [
-                // EF does not include the owned parts (Home, Past) of an element of an included collection, in any mode.
-                "c1:[E:1:ann:dev:-:[],C:2:bob:7:-:[]]", "c2:[]",
-                "c1:[E:1:ann:dev:-:[],C:2:bob:7:-:[]]", "c2:[]",
+                // The owned parts (Home, Past) of an element of an included collection come with it; bob has none.
+                "c1:[E:1:ann:dev:Oslo:[Rome,Bonn],C:2:bob:7:-:[]]", "c2:[]",
+                "c1:[E:1:ann:dev:Oslo:[Rome,Bonn],C:2:bob:7:-:[]]", "c2:[]",
                 "people=2"
             ],
             results);

@@ -4,6 +4,57 @@ Please note that this provider **does not follow traditional semantic versioning
 
 In order to evolve the provider as we introduce new features, we will be using the minor version number for breaking and significant changes to our EF Core provider. Please bear this in mind when upgrading to newer versions of the MongoDB EF Core Provider and ensure you read the release notes and this document for the latest in breaking change information.
 
+## Breaking changes since 8.5.0 / 9.2.0 / 10.1.0 / 11.0.0
+
+These changes are not in a released version yet. They apply to every query provider.
+
+### An `Include` of a collection no longer ignores filters, ordering, paging and owned types
+
+#### Old behavior
+
+This applies to an `Include` of a collection of entities stored in another MongoDB collection.
+
+**Saving an included entity could erase its stored owned data.** The owned types of an included entity, and of an entity referenced from it by a `ThenInclude`, were not loaded: the owned navigations were `null` or empty. When a tracked entity loaded this way was changed and saved, those empty values overwrote the ones in the database:
+
+```csharp
+// Order has OwnsOne(o => o.ShippingAddress) and OwnsMany(o => o.Lines)
+var order = db.Customers.Include(c => c.Orders).First().Orders[0];
+order.Status = "Shipped";
+db.SaveChanges(); // also stored ShippingAddress: null and Lines: []
+```
+
+**Filters could be ignored.** A filter on an included collection cannot be translated, and normally throws. In the following cases, parts of the query were silently ignored instead:
+
+- The included entity type has an owned type, the `Include` is followed by a `ThenInclude`, or the included type has an auto-included reference. A `Where`, `OrderBy`, `Skip` or `Take` in the `Include` was ignored, and so was a `HasQueryFilter` on the included type.
+- On EF Core 8 and 9, a `Where` in the `Include`, or a `HasQueryFilter`, uses a captured variable or a member of the context, for example `HasQueryFilter(o => o.Year == CurrentYear)`. The filter was ignored.
+- A `Where` in the `Include`, or a `HasQueryFilter` on the included type, reads a navigation, for example `HasQueryFilter(o => o.Customer.IsActive)`. The filter was ignored.
+- `Skip` or `Take` uses a captured variable. The paging was ignored.
+- The target of a reference `ThenInclude` has a `HasQueryFilter`. That filter was ignored.
+
+A `ThenInclude` from the included entity's owned type to another collection, a second `ThenInclude` past a referenced entity, and a `ThenInclude` of a many-to-many navigation left the navigation `null` or empty without an error. So did a navigation in one of these places that is configured with `AutoInclude()`.
+
+An `OrderBy` on a property of the included entity's composite key was not applied, so `Skip` and `Take` after it returned arbitrary entities.
+
+#### New behavior
+
+- Included entities, and the entities referenced from them, are loaded with their owned types, so saving them keeps the stored data. As for any other query, a document without a value for a required owned navigation throws.
+- `OrderBy`, and `Skip` and `Take` with a constant, are applied.
+- A `Where`, a `HasQueryFilter`, and `Skip` or `Take` with a captured variable throw `InvalidOperationException` ("could not be translated"). This includes a filter that excluded nothing, so a query that returned the right entities can throw now.
+- An `OrderBy` on a member of a referenced entity or an owned type throws the same exception. It was ignored, or sorted by the included entity's own property of the same name.
+- The forms of `ThenInclude` that were left `null` or empty throw the same exception. A navigation configured with `AutoInclude()` throws in the same places, so an `Include` with no `ThenInclude` can throw too.
+
+Selecting a collection instead of including it, for example `Select(c => new { c.Id, Orders = c.Orders.ToList() })`, is not changed: it still loads the entities without their owned types. **Do not save entities loaded that way**; use an `Include`, or add `AsNoTracking()`.
+
+#### Why
+
+The previous results were wrong, and could destroy data. They contained entities that the query, or the model's own filter, excluded, and entities with data missing that is in the database.
+
+#### Mitigations
+
+Load the filtered or paged entities with a query of their own; in a tracking query, EF Core connects them to their principals. Do the same for a navigation whose `ThenInclude` now throws. If you do want the result without the filter, remove it from the query, use `IgnoreQueryFilters()` for a `HasQueryFilter`, or `IgnoreAutoIncludes()` for a navigation configured with `AutoInclude()`.
+
+If your application saved entities loaded by such an `Include`, check their documents for owned data that was replaced by `null` or an empty array. It can only be restored from a backup.
+
 ## Breaking changes in 8.5.0 / 9.2.0 / 10.1.0
 
 The default `MongoQueryProvider` is `DriverLinq`, the driver's LINQ provider that earlier releases use. The entries below are changes from the latest release that apply by default. Each says which query providers it affects; where it says "every query provider" or "default and `DriverLinq`", `DriverLinq` is affected too, so selecting it does not restore the previous behavior.
