@@ -210,7 +210,7 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         writer.WriteEndDocument();
     }
 
-    internal static IProperty? FindOrdinalKeyProperty(IEntityType entityType)
+    private static IProperty? FindOrdinalKeyProperty(IEntityType entityType)
         => entityType.FindPrimaryKey()!.Properties.FirstOrDefault(p => p.GetElementName().Length == 0 && p.IsOwnedTypeOrdinalKey());
 
     private static void SetStoreGeneratedValues(IUpdateEntry entry)
@@ -277,7 +277,7 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
         serializationInfo.Serializer.Serialize(root, value);
     }
 
-    internal static IEnumerable<INavigation> GetEmbeddedNavigations(IEntityType entityType)
+    private static IEnumerable<INavigation> GetEmbeddedNavigations(IEntityType entityType)
         => entityType.GetNavigations().Where(n
             => n.ForeignKey.IsOwnership && !n.IsOnDependent && !n.ForeignKey.DeclaringEntityType.IsDocumentRoot());
 
@@ -297,26 +297,13 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
             {
                 if (navigation.IsCollection)
                 {
-                    // Set temporary ordinals if existing ones are invalid
-                    SetTemporaryOrdinals(entry, fk, embeddedValue);
-
                     writer.WriteStartArray();
-                    var ordinal = 1;
                     foreach (var dependent in (IEnumerable)embeddedValue)
                     {
                         var embeddedEntry =
                             ((InternalEntityEntry)entry).StateManager.TryGetEntry(dependent,
                                 navigation.ForeignKey.DeclaringEntityType)!;
-
-                        // Owned entities have a synthetic key based on order, apply that here
-                        var ordinalKeyProperty = FindOrdinalKeyProperty(embeddedEntry.EntityType);
-                        if (ordinalKeyProperty != null && embeddedEntry.HasTemporaryValue(ordinalKeyProperty))
-                        {
-                            embeddedEntry.SetStoreGeneratedValue(ordinalKeyProperty, ordinal, setModified: false);
-                        }
-
                         WriteEntity(writer, embeddedEntry, _ => true);
-                        ordinal++;
                     }
 
                     writer.WriteEndArray();
@@ -328,6 +315,56 @@ internal class MongoUpdate(IUpdateEntry entry, WriteModel<BsonDocument> model, I
                             navigation.ForeignKey.DeclaringEntityType)!;
                     WriteEntity(writer, embeddedEntry, _ => true);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Owned collection items have a synthetic key based on their order. Gives every item owned by
+    /// <paramref name="owner"/> the key for its current position, and adds to <paramref name="entries"/> those renumbered
+    /// that stayed Unchanged, so EF Core's AcceptAllChanges accepts them: EF holds the new key aside until then, and
+    /// without it a later save cannot find the owner of anything added to the item.
+    /// </summary>
+    /// <remarks>
+    /// Call only after the writes succeed. This changes tracked keys, which cascade to the foreign keys of what the items
+    /// own, and EF cannot undo that for a save that fails, so the save could not be retried.
+    /// </remarks>
+    internal static void AssignOrdinals(InternalEntityEntry owner, IList<IUpdateEntry> entries)
+    {
+        foreach (var navigation in GetEmbeddedNavigations(owner.EntityType))
+        {
+            var value = owner.GetCurrentValue(navigation);
+            if (value == null) continue;
+
+            var fk = navigation.ForeignKey;
+            if (navigation.IsCollection)
+            {
+                // Set temporary ordinals if existing ones are invalid
+                SetTemporaryOrdinals(owner, fk, value);
+            }
+
+            var ordinal = 1;
+            foreach (var dependent in navigation.IsCollection ? (IEnumerable)value : new[] { value })
+            {
+                var entry = owner.StateManager.TryGetEntry(dependent, fk.DeclaringEntityType)!;
+
+                if (FindOrdinalKeyProperty(entry.EntityType) is { } ordinalKeyProperty)
+                {
+                    if (navigation.IsCollection && entry.HasTemporaryValue(ordinalKeyProperty))
+                    {
+                        entry.SetStoreGeneratedValue(ordinalKeyProperty, ordinal, setModified: false);
+                    }
+
+                    // Renumbering leaves the temporary ordinal in the property itself and holds the new one aside
+                    if (entry.EntityState == EntityState.Unchanged
+                        && !Equals(entry.ReadPropertyValue(ordinalKeyProperty), entry.GetCurrentValue(ordinalKeyProperty)))
+                    {
+                        entries.Add(entry);
+                    }
+                }
+
+                AssignOrdinals(entry, entries);
+                ordinal++;
             }
         }
     }

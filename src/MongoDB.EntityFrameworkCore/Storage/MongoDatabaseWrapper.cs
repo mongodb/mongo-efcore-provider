@@ -14,7 +14,6 @@
  */
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -86,10 +85,9 @@ public class MongoDatabaseWrapper : Database
 
         var rootEntries = GetAllChangedRootEntries(entries);
         var updates = MongoUpdate.CreateAll(rootEntries).ToList();
-        AddEntriesPromotedDuringSave(entries);
 
         var result = WriteUpdates(updates, rootEntries.Count);
-        AddRenumberedEntries(entries, rootEntries);
+        AssignOrdinals(entries, rootEntries);
         return result;
     }
 
@@ -140,10 +138,9 @@ public class MongoDatabaseWrapper : Database
 
         var rootEntries = GetAllChangedRootEntries(entries);
         var updates = MongoUpdate.CreateAll(rootEntries).ToList();
-        AddEntriesPromotedDuringSave(entries);
 
         var result = await WriteUpdatesAsync(updates, rootEntries.Count, cancellationToken).ConfigureAwait(false);
-        AddRenumberedEntries(entries, rootEntries);
+        AssignOrdinals(entries, rootEntries);
         return result;
     }
 
@@ -490,7 +487,7 @@ public class MongoDatabaseWrapper : Database
 
     /// <summary>
     /// Adds any entries that were promoted to Modified during save preparation
-    /// (root entity promotion and FK cascade from ordinal key reassignment)
+    /// (FK cascade from ordinal key reassignment)
     /// into the entries list so EF Core's AcceptAllChanges will reset them after save.
     /// </summary>
     private static void AddEntriesPromotedDuringSave(IList<IUpdateEntry> entries)
@@ -510,45 +507,21 @@ public class MongoDatabaseWrapper : Database
     }
 
     /// <summary>
-    /// Adds the owned entries given a new ordinal key that stayed Unchanged, so EF Core's AcceptAllChanges accepts it.
-    /// EF holds the new key aside until then, and without it a later save cannot find the owner of anything added to
-    /// the entry. Call only after the writes succeed: EF discards the held-aside values of the listed entries when a
-    /// save fails, which would leave the temporary ordinal behind and stop the save being retried.
+    /// Brings the tracked keys of owned entries up to date with what was written. Call only after the writes succeed.
     /// </summary>
-    private static void AddRenumberedEntries(IList<IUpdateEntry> entries, IEnumerable<IUpdateEntry> rootEntries)
+    private static void AssignOrdinals(IList<IUpdateEntry> entries, IEnumerable<IUpdateEntry> rootEntries)
     {
         foreach (var root in rootEntries)
         {
-            // Only an update renumbers: an insert's owned entries are all Added, and a delete writes none.
-            if (root.EntityState == EntityState.Modified)
+            // A delete writes no owned entries
+            if (root.EntityState is EntityState.Added or EntityState.Modified)
             {
-                AddRenumberedDependents(entries, (InternalEntityEntry)root);
+                MongoUpdate.AssignOrdinals((InternalEntityEntry)root, entries);
             }
         }
-    }
 
-    private static void AddRenumberedDependents(IList<IUpdateEntry> entries, InternalEntityEntry owner)
-    {
-        foreach (var navigation in MongoUpdate.GetEmbeddedNavigations(owner.EntityType))
-        {
-            var value = owner.GetCurrentValue(navigation);
-            if (value == null) continue;
-
-            foreach (var dependent in navigation.IsCollection ? (IEnumerable)value : new[] { value })
-            {
-                var entry = owner.StateManager.TryGetEntry(dependent, navigation.ForeignKey.DeclaringEntityType)!;
-
-                // Renumbering leaves the temporary ordinal in the property itself and holds the new one aside.
-                if (entry.EntityState == EntityState.Unchanged
-                    && MongoUpdate.FindOrdinalKeyProperty(entry.EntityType) is { } ordinal
-                    && !Equals(entry.ReadPropertyValue(ordinal), entry.GetCurrentValue(ordinal)))
-                {
-                    entries.Add(entry);
-                }
-
-                AddRenumberedDependents(entries, entry);
-            }
-        }
+        // Renumbering cascades to foreign keys, which promotes entries to Modified
+        AddEntriesPromotedDuringSave(entries);
     }
 
     private static IUpdateEntry GetRootEntry(InternalEntityEntry entry)

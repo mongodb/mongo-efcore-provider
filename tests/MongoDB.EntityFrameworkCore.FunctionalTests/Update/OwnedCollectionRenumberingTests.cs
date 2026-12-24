@@ -123,6 +123,14 @@ public class OwnedCollectionRenumberingTests(TemporaryDatabaseFixture database)
     [Theory]
     [InlineData("RemoveFirstSub", false)]
     [InlineData("RemoveFirstSub", true)]
+    [InlineData("RemoveFirstLine", false)]
+    [InlineData("RemoveFirstLine", true)]
+    [InlineData("RemoveFirstTwoLines", false)]
+    [InlineData("RemoveFirstTwoLines", true)]
+    [InlineData("InsertLineAtStart", false)]
+    [InlineData("InsertLineAtStart", true)]
+    [InlineData("RemoveFirstBoxLine", false)]
+    [InlineData("RemoveFirstBoxLine", true)]
     public async Task Renumbering_save_can_be_retried_after_it_fails(string edit, bool async)
     {
         var collection = database.CreateCollection<Root>(values: [edit, async]);
@@ -142,7 +150,7 @@ public class OwnedCollectionRenumberingTests(TemporaryDatabaseFixture database)
             await Save(db, async);
             Assert.False(db.ChangeTracker.HasChanges());
 
-            Edit(root, "AddSubToFirstLine");
+            Edit(root, edit == "RemoveFirstBoxLine" ? "AddSubToFirstBoxLine" : "AddSubToFirstLine");
             await Save(db, async);
 
             expected = Describe(root);
@@ -209,6 +217,12 @@ public class OwnedCollectionRenumberingTests(TemporaryDatabaseFixture database)
             case "RemoveFirstTwoLines":
                 root.Lines.RemoveRange(0, 2);
                 break;
+            case "RemoveFirstBoxLine":
+                root.Box!.Lines.RemoveAt(0);
+                break;
+            case "AddSubToFirstBoxLine":
+                root.Box!.Lines[0].Subs.Add(new Sub { V = "new" });
+                break;
             case "RemoveFirstSub":
                 root.Lines[0].Subs.RemoveAt(0);
                 break;
@@ -230,5 +244,6 @@ public class OwnedCollectionRenumberingTests(TemporaryDatabaseFixture database)
     }
 
     private static string Describe(Root root)
-        => string.Join(";", root.Lines.Select(l => $"{l.Name}/{l.Extra?.V}/{string.Join(",", l.Subs.Select(s => s.V))}"));
+        => string.Join(";", root.Lines.Concat(root.Box?.Lines ?? [])
+            .Select(l => $"{l.Name}/{l.Extra?.V}/{string.Join(",", l.Subs.Select(s => s.V))}"));
 }
