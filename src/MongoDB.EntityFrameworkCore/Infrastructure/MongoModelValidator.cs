@@ -433,31 +433,54 @@ public class MongoModelValidator : ModelValidator
 
         foreach (var entityType in entityTypes)
         {
-            ValidateUnencryptedProperties(entityType, "");
+            ValidateUnencryptedElements(entityType, "");
         }
 
         // An element encrypted by one entity type is encrypted for all of them, including those that map it to a property
-        // without encryption configured. That works when the stored types match, otherwise writes would be rejected.
-        void ValidateUnencryptedProperties(IEntityType entityType, string pathPrefix)
+        // or owned type without encryption configured. That works when the stored types match, otherwise writes would be rejected.
+        void ValidateUnencryptedElements(IEntityType entityType, string pathPrefix)
         {
             foreach (var property in entityType.GetProperties())
             {
-                if (property.GetQueryableEncryptionType() == null
-                    && encryptedTypes.TryGetValue(pathPrefix + property.GetElementName(), out var encryptedType)
-                    && BsonTypeHelper.BsonTypeToString(BsonTypeHelper.GetBsonType(property)) is var storedType
-                    && storedType != encryptedType)
+                if (property.GetQueryableEncryptionType() == null)
                 {
-                    throw new InvalidOperationException(
-                        PropertyOnEntity(property) +
-                        $" is stored as '{storedType}' but another entity type in collection '{collectionName}' encrypts the same element as '{encryptedType}'." +
-                        " Entity types sharing a collection must store an encrypted element as the same type.");
+                    ValidateStoredType(
+                        PropertyOnEntity(property),
+                        pathPrefix + property.GetElementName(),
+                        BsonTypeHelper.BsonTypeToString(BsonTypeHelper.GetBsonType(property)));
                 }
             }
 
             foreach (var navigation in entityType.GetNavigations().Where(n => n.IsEmbedded()))
             {
-                ValidateUnencryptedProperties(navigation.TargetEntityType,
-                    pathPrefix + navigation.TargetEntityType.GetContainingElementName() + ".");
+                var path = pathPrefix + navigation.TargetEntityType.GetContainingElementName();
+                if (navigation.ForeignKey.GetQueryableEncryptionType() == null)
+                {
+                    ValidateStoredType(NavigationOnEntity(navigation), path, navigation.IsCollection ? "array" : "object");
+                }
+
+                ValidateUnencryptedElements(navigation.TargetEntityType, path + ".");
+            }
+        }
+
+        void ValidateStoredType(string source, string path, string storedType)
+        {
+            if (encryptedTypes.TryGetValue(path, out var encryptedType) && storedType != encryptedType)
+            {
+                throw new InvalidOperationException(
+                    source +
+                    $" is stored as '{storedType}' but another entity type in collection '{collectionName}' encrypts the same element as '{encryptedType}'." +
+                    " Entity types sharing a collection must store an encrypted element as the same type.");
+            }
+
+            // Elements can not be encrypted inside an array.
+            if (storedType == "array"
+                && encryptedTypes.Keys.FirstOrDefault(p => p.StartsWith(path + ".", StringComparison.Ordinal)) is { } nestedPath)
+            {
+                throw new InvalidOperationException(
+                    source +
+                    $" is stored as 'array' but another entity type in collection '{collectionName}' encrypts the element '{nestedPath}' inside it." +
+                    " Entity types sharing a collection can not store an array where an encrypted element is nested.");
             }
         }
     }
