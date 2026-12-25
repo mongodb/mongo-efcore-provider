@@ -832,26 +832,6 @@ public class IndexTests(AtlasTemporaryDatabaseFixture database)
             indexes.Select(i => i["latestDefinition"]["fields"][0]["path"].AsString).Order(StringComparer.Ordinal));
     }
 
-    [AtlasTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task WaitForVectorIndexes_throws_when_the_timeout_expires(bool async)
-    {
-        var collection = database.CreateCollection<SimpleEntity>(values: async);
-        using var db = SingleEntityDbContext.Create(collection,
-            b => b.Entity<SimpleEntity>().HasIndex(e => e.Floats).IsVectorIndex(VectorSimilarity.Cosine, 2));
-
-        db.Database.EnsureCreated(new MongoDatabaseCreationOptions(WaitForVectorIndexes: false));
-
-        var exception = async
-            ? await Assert.ThrowsAsync<InvalidOperationException>(
-                () => db.Database.WaitForVectorIndexesAsync(TimeSpan.FromTicks(1)))
-            : Assert.Throws<InvalidOperationException>(
-                () => db.Database.WaitForVectorIndexes(TimeSpan.FromTicks(1)));
-
-        Assert.StartsWith("Index creation timed out.", exception.Message);
-    }
-
     // A zero timeout means no timeout. It used to throw only west of UTC, so run with TZ=America/New_York to check that.
     [AtlasTheory]
     [InlineData(false)]

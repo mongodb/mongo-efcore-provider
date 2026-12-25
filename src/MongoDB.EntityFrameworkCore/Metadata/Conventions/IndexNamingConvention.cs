@@ -41,17 +41,17 @@ public class IndexNamingConvention : IModelFinalizingConvention
     /// <inheritdoc/>
     public void ProcessModelFinalizing(IConventionModelBuilder modelBuilder, IConventionContext<IConventionModelBuilder> context)
     {
-        var unnamedVectorIndexes = GetVectorIndexes(modelBuilder.Metadata)
-            .Where(i => i.Name == null)
-            .Select(Identify)
-            .ToList();
+        // Naming replaces an unnamed index with a new object, so those already named are the ones found again afterwards.
+        var explicitlyNamedIndexes = GetVectorIndexes(modelBuilder.Metadata)
+            .Where(i => i.Name != null)
+            .ToHashSet();
 
         foreach (var entityType in modelBuilder.Metadata.GetEntityTypes().Where(e => e.IsDocumentRoot()))
         {
             ProcessEntityType(entityType);
         }
 
-        QualifyCollidingVectorIndexNames(modelBuilder.Metadata, unnamedVectorIndexes);
+        QualifyCollidingVectorIndexNames(modelBuilder.Metadata, explicitlyNamedIndexes);
     }
 
     private static IEnumerable<IConventionIndex> GetVectorIndexes(IConventionModel model)
@@ -59,21 +59,17 @@ public class IndexNamingConvention : IModelFinalizingConvention
             .SelectMany(e => e.GetDeclaredIndexes())
             .Where(i => i.GetVectorIndexOptions().HasValue);
 
-    // Identifies an index across renaming, which replaces the index object.
-    private static (IConventionEntityType EntityType, string PropertyNames) Identify(IConventionIndex index)
-        => (index.DeclaringEntityType, string.Join(",", index.Properties.Select(p => p.Name)));
-
     // Index names are unique per collection, so vector indexes on different paths can't share a default name. Only
     // those that collide are qualified, leaving the names of all other indexes as they were. This runs after
     // ReplaceIndex, so that an override of it gets to name every index first.
     private static void QualifyCollidingVectorIndexNames(
         IConventionModel model,
-        List<(IConventionEntityType EntityType, string PropertyNames)> unnamedIndexes)
+        HashSet<IConventionIndex> explicitlyNamedIndexes)
     {
         var collidingIndexes = GetVectorIndexes(model)
             .GroupBy(i => (Collection: i.DeclaringEntityType.GetDocumentRoot().GetCollectionName(), i.Name))
             .Where(g => g.Select(i => i.GetFullElementPath()).Distinct(StringComparer.Ordinal).Count() > 1)
-            .SelectMany(g => g.Where(i => unnamedIndexes.Contains(Identify(i))))
+            .SelectMany(g => g.Where(i => !explicitlyNamedIndexes.Contains(i)))
             .ToList();
 
         foreach (var index in collidingIndexes)

@@ -163,6 +163,25 @@ public class IndexNamingAndOptionsTests
     }
 
     [Fact]
+    public void An_explicit_name_is_kept_when_the_same_property_also_has_an_unnamed_index()
+    {
+        using var db = SingleEntityDbContext.Create<Vehicle>(mb => mb.Entity<Vehicle>(b =>
+        {
+            b.Ignore(v => v.Vec);
+            b.OwnsOne(v => v.Front, o =>
+            {
+                o.HasIndex(x => x.Vec).IsVectorIndex(VectorSimilarity.Cosine, 2);
+                AddNamedVectorIndex(o, "Shared");
+            });
+            b.OwnsOne(v => v.Back, o => AddNamedVectorIndex(o, "Shared"));
+        }));
+
+        Assert.Contains(
+            "has more than one vector index named 'Shared'",
+            Assert.Throws<InvalidOperationException>(() => db.Model).Message);
+    }
+
+    [Fact]
     public void Index_documents_built_from_shared_options_do_not_change_them()
     {
         var options = new CreateIndexOptions<BsonDocument> { Sparse = true };
