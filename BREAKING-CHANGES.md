@@ -4,6 +4,49 @@ Please note that this provider **does not follow traditional semantic versioning
 
 In order to evolve the provider as we introduce new features, we will be using the minor version number for breaking and significant changes to our EF Core provider. Please bear this in mind when upgrading to newer versions of the MongoDB EF Core Provider and ensure you read the release notes and this document for the latest in breaking change information.
 
+## Breaking changes in the next release
+
+### Vector index names that would collide are now qualified or rejected
+
+This affects only models with more than one vector index of the same name in one collection, with every query provider.
+
+#### Old behavior
+
+The default name of a vector index is the property name followed by `VectorIndex`, so vector indexes on same-named properties of different owned types got the same name. Only one of them was created, with no error. Explicit names that collided behaved the same way.
+
+#### New behavior
+
+- When default names would collide, each index on an owned type is prefixed with its path, for example `Front_VecVectorIndex` and `Back_VecVectorIndex`. An index on the document root keeps `VecVectorIndex`. A default name is also prefixed when it matches an explicit name given to a different index. Names that don't collide are unchanged.
+- Model validation throws `InvalidOperationException` when different vector indexes in a collection have the same name.
+
+#### Why
+
+Index names must be unique within a collection, so the other indexes could never be created.
+
+#### Mitigations
+
+- Create the new indexes, for example with `Database.CreateMissingVectorIndexes`, before querying. The index created under the old name is not removed, so drop it once it is no longer used.
+- Queries that pass the old name in `VectorQueryOptions.IndexName` must be updated.
+- To choose the names yourself, or to keep the existing index, name each index in `HasIndex`.
+
+### `WaitForVectorIndexes` and `WaitForSearchIndexes` throw when the timeout expires
+
+#### Old behavior
+
+If the timeout expired between two status checks, the wait could return normally while an index was still building. This includes the wait made by `EnsureCreated`.
+
+#### New behavior
+
+The wait throws `InvalidOperationException` ("Index creation timed out...") if an index is not ready at the timeout.
+
+#### Why
+
+A normal return means the indexes are ready to query.
+
+#### Mitigations
+
+Pass a longer timeout, or `TimeSpan.Zero` to wait without one.
+
 ## Breaking changes in 8.5.0 / 9.2.0 / 10.1.0
 
 The default `MongoQueryProvider` is `DriverLinq`, the driver's LINQ provider that earlier releases use. The entries below are changes from the latest release that apply by default. Each says which query providers it affects; where it says "every query provider" or "default and `DriverLinq`", `DriverLinq` is affected too, so selecting it does not restore the previous behavior.

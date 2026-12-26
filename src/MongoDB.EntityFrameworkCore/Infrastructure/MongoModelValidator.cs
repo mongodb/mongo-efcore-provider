@@ -123,6 +123,34 @@ public class MongoModelValidator : ModelValidator
                 ValidateIndex(index, logger);
             }
         }
+
+        ValidateVectorIndexNames(model);
+    }
+
+    // Creating a vector index is skipped when its name is already taken in the collection, so a second, different index
+    // with the same name would silently never exist.
+    private static void ValidateVectorIndexNames(IModel model)
+    {
+        var sharedNames = model.GetEntityTypes()
+            .SelectMany(e => e.GetDeclaredIndexes())
+            .Where(i => i.GetVectorIndexOptions().HasValue)
+            .GroupBy(i => (
+                Collection: i.DeclaringEntityType.GetDocumentRoot().GetCollectionName(),
+                i.Name))
+            .Where(g => g.Count() > 1);
+
+        foreach (var group in sharedNames)
+        {
+            var definitions = group
+                .Select(i => i.CreateVectorIndexDocument(i.GetVectorIndexOptions()!.Value).Definition)
+                .Distinct();
+
+            if (definitions.Count() > 1)
+            {
+                throw new InvalidOperationException(
+                    $"The collection '{group.Key.Collection}' has more than one vector index named '{group.Key.Name}'. Vector index names must be unique within a collection.");
+            }
+        }
     }
 
     /// <summary>
