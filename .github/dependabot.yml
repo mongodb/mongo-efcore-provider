@@ -1,0 +1,47 @@
+# Dependabot version updates. Security updates are enabled separately in the repository settings.
+# See https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+version: 2
+
+updates:
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      ef-core:
+        patterns:
+          - "Microsoft.EntityFrameworkCore*"
+      # MongoDB.Driver.Encryption must stay on the same version as MongoDB.Driver (both use CSharpDriverVersion).
+      mongodb-driver:
+        patterns:
+          - "MongoDB.Driver*"
+      test-and-tooling:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "Microsoft.EntityFrameworkCore*"
+          - "MongoDB.Driver*"
+    ignore:
+      # Each EF major has its own version property in Versions.props (EF8Version, EF9Version, ...), so a major bump
+      # would move one EF line onto the next. New EF majors are added by hand.
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      # The driver version is the package's minimum MongoDB.Driver dependency; a new driver major is a deliberate change.
+      - dependency-name: "MongoDB.Driver*"
+        update-types: ["version-update:semver-major"]
+      # xUnit v3 stays on 3.x except for the EF11 SpecificationTests, which need 4.x; xUnit v2 is used for EF8-EF10
+      # SpecificationTests. Moving either is tied to the EF Specification.Tests packages, so it is done by hand.
+      - dependency-name: "xunit"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "xunit.v3"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
