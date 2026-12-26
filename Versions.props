@@ -5,7 +5,7 @@
     <EF10Version>10.0.16</EF10Version>
     <EF11Version>11.0.1</EF11Version>
     <!-- DRIVER_VERSION env variable could be set by the CI to test EF Provider compatibility with different (newer) versions of the MongoDB.Driver -->
-    <CSharpDriverVersion Condition="'$(DRIVER_VERSION)' == ''">3.14.1</CSharpDriverVersion>
+    <CSharpDriverVersion Condition="'$(DRIVER_VERSION)' == ''">3.14.2</CSharpDriverVersion>
     <CSharpDriverVersion Condition="'$(DRIVER_VERSION)' != ''">$(DRIVER_VERSION)</CSharpDriverVersion>
   </PropertyGroup>
 </Project>
