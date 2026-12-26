@@ -4,6 +4,31 @@ Please note that this provider **does not follow traditional semantic versioning
 
 In order to evolve the provider as we introduce new features, we will be using the minor version number for breaking and significant changes to our EF Core provider. Please bear this in mind when upgrading to newer versions of the MongoDB EF Core Provider and ensure you read the release notes and this document for the latest in breaking change information.
 
+## Breaking changes in 8.6.0 / 9.3.0 / 10.2.0 / 11.1.0
+
+### Integer division in a query is now truncated on the server
+
+This applies when the query runs on the driver's LINQ provider: the default `DriverLinq` query provider, and any query that `Native` hands to it. The native translator already truncated integer division.
+
+#### Old behavior
+
+The MongoDB C# driver 3.14.1 translated `a / b` over integer operands to a bare `$divide`, which returns a double. The query then behaved differently from C#:
+
+- A projection of an integer quotient into an `int` property (for example `new { A = o.Id / (o.Id / 2) }`) threw `FormatException` ("Truncation resulted in data loss") when the fractional result was read back.
+- An integer quotient inside a larger expression, such as a `DateTime` add or an aggregate, was computed with the fractional part retained.
+
+#### New behavior
+
+The provider now depends on driver 3.14.2, which truncates integral division toward zero and returns the C# result type (driver ticket CSHARP-6314). The same queries now run, return the truncated value, and the generated MQL wraps the `$divide` in a conversion (`$toInt` or `$toLong`). Casting an integer quotient to `double`, as in `(double)(a / b)`, now returns the truncated value, as in C#. `ulong` operands stored as `Int64` above 2^53 are divided with double precision.
+
+#### Why
+
+The previous results differed from the same expression evaluated in memory, and some queries failed when they should have run. The behavior comes from the driver, and the provider cannot opt out of it while depending on 3.14.2 or later.
+
+#### Mitigations
+
+Results that relied on the fractional part of an integer division change. Cast an operand to `double` or `decimal` before dividing (`(double)a / b`) to keep the fraction. Queries that used to throw `FormatException` for this reason can have the workaround removed. The MQL for these queries changes, so an index or a test that matches the old pipeline text needs updating.
+
 ## Breaking changes in 8.5.0 / 9.2.0 / 10.1.0
 
 The default `MongoQueryProvider` is `DriverLinq`, the driver's LINQ provider that earlier releases use. The entries below are changes from the latest release that apply by default. Each says which query providers it affects; where it says "every query provider" or "default and `DriverLinq`", `DriverLinq` is affected too, so selecting it does not restore the previous behavior.
