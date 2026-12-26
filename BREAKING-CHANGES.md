@@ -4,6 +4,40 @@ Please note that this provider **does not follow traditional semantic versioning
 
 In order to evolve the provider as we introduce new features, we will be using the minor version number for breaking and significant changes to our EF Core provider. Please bear this in mind when upgrading to newer versions of the MongoDB EF Core Provider and ensure you read the release notes and this document for the latest in breaking change information.
 
+## Breaking changes in the next release
+
+### Queryable Encryption schemas now describe value-converted properties and shared collections as they are stored
+
+This affects only models that use Queryable Encryption, with every query provider.
+
+#### Old behavior
+
+- The schema declared an encrypted property with a value converter as its CLR type, not the type the converter stores. For example, an enum with `HasConversion<string>()` was declared as `int`. Inserting a non-null value into such a property failed, because the stored value did not match the schema.
+- The schema was generated for each entity type instead of for each collection. If more than one entity type in a collection had encrypted properties, including inherited ones, the first query or save threw `ArgumentException` ("An item with the same key has already been added").
+- If one entity type encrypted an element and another in the same collection stored that element as a different type, the model was accepted. Saving a value from the second entity type then failed.
+
+#### New behavior
+
+- `QueryableEncryptionSchemaGenerator.GenerateSchemas`, and the schema the provider gives the client, declare the `bsonType` that the converter stores. An explicit BSON representation still takes precedence. Properties without a converter, or whose converter stores the same BSON type, are unchanged.
+- One schema is generated for each collection, merging the encrypted elements of every entity type stored in it.
+- Model validation throws `InvalidOperationException` when entity types sharing a collection:
+  - encrypt the same element differently,
+  - use the same data key for different elements,
+  - store an element that another of them encrypts as a different BSON type, or
+  - store an array where another of them has a nested encrypted element.
+- Range encryption is validated against the stored type, so it is now accepted for a string stored as an `int` and rejected for an enum stored as a string.
+
+An unencrypted property on an element that another entity type encrypts is still accepted when both store the same BSON type. Its value is encrypted too, as before.
+
+#### Why
+
+The schema has to match the stored documents, and MongoDB applies it to a collection and not to an entity type. The mismatches failed when data was saved, and are now either corrected or reported when the model is built.
+
+#### Mitigations
+
+- Recreate any collection that was created with the wrong `bsonType`. The server keeps the schema a collection was created with, so inserts into it fail with `Document failed validation` (code 121) until it is recreated.
+- If validation now rejects the model, give the conflicting properties different element names with `HasElementName`, or configure them identically. An application that only read the data, or never saved the conflicting entity type, could run with such a model before.
+
 ## Breaking changes in 8.5.0 / 9.2.0 / 10.1.0
 
 The default `MongoQueryProvider` is `DriverLinq`, the driver's LINQ provider that earlier releases use. The entries below are changes from the latest release that apply by default. Each says which query providers it affects; where it says "every query provider" or "default and `DriverLinq`", `DriverLinq` is affected too, so selecting it does not restore the previous behavior.

@@ -45,12 +45,13 @@ public static class QueryableEncryptionSchemaGenerator
 
         var schemas = new Dictionary<string, BsonDocument>();
 
-        foreach (var entityType in model.GetEntityTypes().Where(e => e.IsDocumentRoot()))
+        // Several entity types can share a collection, most commonly the types of an inheritance hierarchy.
+        foreach (var collection in model.GetEntityTypes().Where(e => e.IsDocumentRoot()).GroupBy(e => e.GetCollectionName()))
         {
-            var schema = GenerateSchema(entityType);
+            var schema = GenerateSchema(collection.Key, collection);
             if (schema["fields"].AsBsonArray.Count > 0)
             {
-                schemas.Add(entityType.GetCollectionName(), schema);
+                schemas.Add(collection.Key, schema);
             }
         }
 
@@ -58,17 +59,39 @@ public static class QueryableEncryptionSchemaGenerator
     }
 
     /// <summary>
-    /// Generate a Queryable Encryption schema for the given entity type.
+    /// Generate a Queryable Encryption schema for the given collection.
     /// </summary>
-    /// <param name="entityType">The <see cref="IReadOnlyEntityType"/> to generate the schema for.</param>
+    /// <param name="collectionName">The name of the collection to generate the schema for.</param>
+    /// <param name="entityTypes">The <see cref="IReadOnlyEntityType"/>s stored at the root of the collection's documents.</param>
     /// <returns>The <see cref="BsonDocument"/> containing the Queryable Encryption schema.</returns>
-    /// <exception cref="ArgumentNullException">If the <paramref name="entityType"/> is null.</exception>
-    private static BsonDocument GenerateSchema(IReadOnlyEntityType entityType)
+    /// <exception cref="InvalidOperationException">If an element is encrypted differently by two of the entity types.</exception>
+    internal static BsonDocument GenerateSchema(string collectionName, IEnumerable<IReadOnlyEntityType> entityTypes)
     {
-        ArgumentNullException.ThrowIfNull(entityType);
-
         var fields = new BsonArray();
-        AddSchemaFields(entityType, fields, "");
+        var fieldsByPath = new Dictionary<string, BsonValue>();
+
+        foreach (var entityType in entityTypes)
+        {
+            var entityTypeFields = new BsonArray();
+            AddSchemaFields(entityType, entityTypeFields, "");
+
+            foreach (var field in entityTypeFields)
+            {
+                // Inherited properties are seen once for every type in the hierarchy.
+                var path = field["path"].AsString;
+                if (fieldsByPath.TryAdd(path, field))
+                {
+                    fields.Add(field);
+                }
+                else if (fieldsByPath[path] != field)
+                {
+                    throw new InvalidOperationException(
+                        $"Element '{path}' in collection '{collectionName}' has conflicting Queryable Encryption configurations." +
+                        " Entity types sharing a collection must encrypt the same element in the same way.");
+                }
+            }
+        }
+
         return new BsonDocument { { "fields", fields } };
     }
 
