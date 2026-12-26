@@ -6,18 +6,17 @@ In order to evolve the provider as we introduce new features, we will be using t
 
 ## Breaking changes in the next release
 
-### Vector index names that would collide are now qualified or rejected
+### Vector index names that would collide are now qualified
 
 This affects only models with more than one vector index of the same name in one collection, with every query provider.
 
 #### Old behavior
 
-The default name of a vector index is the property name followed by `VectorIndex`, so vector indexes on same-named properties of different owned types got the same name. Only one of them was created, with no error. Explicit names that collided behaved the same way.
+The default name of a vector index is the property name followed by `VectorIndex`, so vector indexes on same-named properties of different owned types got the same name. Only one of them was created, with no error.
 
 #### New behavior
 
 - When default names would collide, each index on an owned type is prefixed with its path, for example `Front_VecVectorIndex` and `Back_VecVectorIndex`. An index on the document root keeps `VecVectorIndex`. A default name is also prefixed when it matches an explicit name given to a different index. Names that don't collide are unchanged.
-- Model validation throws `InvalidOperationException` when different vector indexes in a collection have the same name.
 
 #### Why
 
