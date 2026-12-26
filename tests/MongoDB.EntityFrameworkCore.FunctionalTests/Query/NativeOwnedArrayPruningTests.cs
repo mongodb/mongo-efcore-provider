@@ -122,7 +122,8 @@ public class NativeOwnedArrayPruningTests(TemporaryDatabaseFixture database)
         {
             if (e.CommandName == "aggregate" && e.Command["aggregate"].AsString == "PruneOrders" + suffix)
             {
-                commands.Add(e.Command.ToJson());
+                // Only the pipeline: the rest of the command carries a random session id whose base64 can contain any of the asserted names.
+                commands.Add(e.Command["pipeline"].ToJson());
             }
         });
 

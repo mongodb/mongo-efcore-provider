@@ -140,15 +140,17 @@ Orders.{ "$project" : { "_v" : { "$cond" : { "if" : { "$ne" : [{ "$mod" : ["$_id
 
     public override async Task Projection_when_arithmetic_expression_precedence(bool async)
     {
+        // Integer division must be truncated; a raw double fails to deserialize into the int property.
+        await base.Projection_when_arithmetic_expression_precedence(async);
+
         if (MongoSpecTestHelpers.IsDriverLinq)
         {
-            // Fails: Truncation resulted in data loss EF-X004
-            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Projection_when_arithmetic_expression_precedence(async), typeof(FormatException));
+            AssertMql(
+                """
+Orders.{ "$project" : { "A" : { "$toInt" : { "$divide" : ["$_id", { "$toInt" : { "$divide" : ["$_id", 2] } }] } }, "B" : { "$toInt" : { "$divide" : [{ "$toInt" : { "$divide" : ["$_id", "$_id"] } }, 2] } }, "_id" : 0 } }
+""");
             return;
         }
-
-        // Integer division must wrap $divide in $trunc; a raw double fails to deserialize into the int property.
-        await base.Projection_when_arithmetic_expression_precedence(async);
 
         AssertMql(
             """
