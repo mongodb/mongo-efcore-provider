@@ -304,7 +304,7 @@ internal static class MongoUniqueValueOrderer
         return original != null || current != null;
     }
 
-    private static bool CanHaveOriginalValue(IUpdateEntry entry, IProperty property)
+    internal static bool CanHaveOriginalValue(IUpdateEntry entry, IProperty property)
 #if EF8
         => property.GetOriginalValueIndex() >= 0;
 #else

@@ -4,6 +4,30 @@ Please note that this provider **does not follow traditional semantic versioning
 
 In order to evolve the provider as we introduce new features, we will be using the minor version number for breaking and significant changes to our EF Core provider. Please bear this in mind when upgrading to newer versions of the MongoDB EF Core Provider and ensure you read the release notes and this document for the latest in breaking change information.
 
+## Breaking changes in 8.6.0 / 9.3.0 / 10.2.0 / 11.1.0
+
+### Updating a document only writes the owned data that changed
+
+Affects every query provider.
+
+#### Old behavior
+
+When a document was updated, `SaveChanges` wrote every owned reference and owned collection with its in-memory value, whether or not it had changed. Changing only a property of the root therefore replaced all the owned data in the document. Attaching a partly populated entity and changing one property removed the owned data that had not been populated, and saving an entity loaded earlier reverted changes that others had since made to its owned data.
+
+#### New behavior
+
+An owned reference or collection of the root is written only if something in it was added, changed, removed or reordered. It is still written whole, including anything nested in it that did not change.
+
+All owned data is still written when the root is marked modified as a whole, with `DbContext.Update` or by setting `EntityEntry.State` to `EntityState.Modified`.
+
+#### Why
+
+Unchanged owned data was overwritten, losing data without an error.
+
+#### Mitigations
+
+To write all the owned data of an entity regardless, call `DbContext.Update` on it, or set its `State` to `EntityState.Modified`, before saving.
+
 ## Breaking changes in 8.5.0 / 9.2.0 / 10.1.0
 
 The default `MongoQueryProvider` is `DriverLinq`, the driver's LINQ provider that earlier releases use. The entries below are changes from the latest release that apply by default. Each says which query providers it affects; where it says "every query provider" or "default and `DriverLinq`", `DriverLinq` is affected too, so selecting it does not restore the previous behavior.
