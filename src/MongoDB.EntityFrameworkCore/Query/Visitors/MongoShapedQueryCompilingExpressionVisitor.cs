@@ -213,7 +213,7 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
         // A non-deterministic call (Random.Next, Guid.NewGuid) would be evaluated once and baked into the pipeline: refuse in every mode.
         NonDeterministicCalls.ThrowIfAnyNonDeterministic(mongoQueryExpression.CapturedExpression);
 
-        mongoQueryExpression.Tags = QueryCompilationContext.Tags.ToList();
+        mongoQueryExpression.Comment = CreateQueryComment(QueryCompilationContext.Tags);
 
         // HardDecline: the driver-LINQ fallback returns silently wrong data, so throw under Native/NativeOnly (explicit DriverLinq opts in).
         var mode = ((MongoQueryCompilationContext)QueryCompilationContext).QueryProvider;
@@ -1620,7 +1620,7 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
         var collection = mongoQueryContext.MongoClient.GetCollection<TEntity>(queryExpression.CollectionExpression.CollectionName);
 
         var transaction = mongoQueryContext.Context.Database.CurrentTransaction as MongoTransaction;
-        var aggregateOptions = CreateAggregateOptions(queryExpression.Tags);
+        var aggregateOptions = queryExpression.Comment == null ? null : new AggregateOptions { Comment = queryExpression.Comment };
 
         if (nativeFactory != null)
         {
@@ -1688,15 +1688,13 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
     }
 
     // The query tags become the aggregate command's comment, which the server records in the profiler, currentOp
-    // and slow-query log. Several tags are joined with new lines, as EF's relational providers put each tag on its own
-    // line, and line endings are normalized to "\n" so the comment is the same whatever platform built the tag.
-    private static AggregateOptions? CreateAggregateOptions(IReadOnlyList<string> tags)
+    // and slow-query log. Tags are separated by a blank line, as EF's relational providers separate them, so two tags
+    // "A" and "B" don't read as the one tag "A\nB". Line endings are normalized to "\n" so the comment is the same
+    // whatever platform built the tag.
+    private static BsonString? CreateQueryComment(ICollection<string> tags)
         => tags.Count == 0
             ? null
-            : new AggregateOptions
-            {
-                Comment = new BsonString(string.Join("\n", tags).Replace("\r\n", "\n").Replace('\r', '\n'))
-            };
+            : new BsonString(string.Join("\n\n", tags.Select(t => t.Replace("\r\n", "\n").Replace('\r', '\n'))));
 
     // EF8/EF9 expose ParameterValues; EF10 renamed it to Parameters.
     private static IReadOnlyDictionary<string, object?> GetParameterValues(QueryContext queryContext)

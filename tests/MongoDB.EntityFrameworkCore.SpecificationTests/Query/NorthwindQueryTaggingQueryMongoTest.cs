@@ -53,7 +53,7 @@ Options: { "comment" : "Yanni" }
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
-Options: { "comment" : "Yanni\nEnya" }
+Options: { "comment" : "Yanni\n\nEnya" }
 """);
     }
 
@@ -118,7 +118,7 @@ Options: { "comment" : "Yanni\nAND\nLaurel" }
         AssertMql(
             """
 Customers.{ "$sort" : { "_id" : 1 } }, { "$limit" : 1 }
-Options: { "comment" : "Yanni\nAND\nLaurel\nYet\nAnother\nMultiline\nTag" }
+Options: { "comment" : "Yanni\nAND\nLaurel\n\nYet\nAnother\nMultiline\nTag" }
 """);
     }
 

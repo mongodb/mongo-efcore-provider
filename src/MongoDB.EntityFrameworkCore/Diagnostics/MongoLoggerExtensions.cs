@@ -46,12 +46,6 @@ internal static class MongoLoggerExtensions
     public static void ExecutedMqlQuery(
         this IDiagnosticsLogger<DbLoggerCategory.Database.Command> diagnostics,
         CollectionNamespace collectionNamespace,
-        BsonDocument[]? loggedStages)
-        => ExecutedMqlQuery(diagnostics, collectionNamespace, loggedStages, comment: null);
-
-    public static void ExecutedMqlQuery(
-        this IDiagnosticsLogger<DbLoggerCategory.Database.Command> diagnostics,
-        CollectionNamespace collectionNamespace,
         BsonDocument[]? loggedStages,
         BsonValue? comment)
     {

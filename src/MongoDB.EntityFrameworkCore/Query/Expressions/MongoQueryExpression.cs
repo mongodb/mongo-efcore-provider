@@ -21,6 +21,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
+using MongoDB.Bson;
 
 namespace MongoDB.EntityFrameworkCore.Query.Expressions;
 
@@ -57,10 +58,10 @@ internal sealed partial class MongoQueryExpression : Expression
     public Expression? CapturedExpression { get; set; }
 
     /// <summary>
-    /// The query tags (from <c>TagWith</c> and <c>TagWithCallSite</c>), sent to the server as the aggregate command's
-    /// <c>comment</c>. Empty when the query has no tags.
+    /// The query tags (from <c>TagWith</c> and <c>TagWithCallSite</c>) as the aggregate command's <c>comment</c>, built
+    /// once when the query is compiled. <see langword="null"/> when the query has no tags.
     /// </summary>
-    public IReadOnlyList<string> Tags { get; set; } = [];
+    public BsonString? Comment { get; set; }
 
     /// <inheritdoc />
     public override Type Type
