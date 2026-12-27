@@ -1409,6 +1409,31 @@ public class MongoAggregationExpressionRendererTests
                 new MongoElementRefExpression("N", typeof(int?)))));
     }
 
+    // `(x.Due - x.Start).Value.TotalDays` as a group key or accumulator: the date difference ($subtract of two dates,
+    // EF-246) is null when either date is, which the read would take as 0 where C# throws.
+    [Fact]
+    public void MayBeNullBehindNonNullableType_counts_a_date_difference_over_a_nullable_date()
+    {
+        var date = new MongoElementRefExpression("S", typeof(DateTime));
+        var nullableDate = new MongoElementRefExpression("D", typeof(DateTime?));
+        static MongoExpression Total(MongoExpression left, MongoExpression right)
+            => new MongoConvertExpression(
+                new MongoBinaryExpression(
+                    MongoBinaryOperator.Divide,
+                    new MongoBinaryExpression(MongoBinaryOperator.Subtract, left, right),
+                    new MongoConstantExpression(86_400_000d, forSerialization: null)),
+                typeof(double));
+
+        Assert.True(MongoAggregationExpressionRenderer.MayBeNullBehindNonNullableType(Total(nullableDate, date)));
+        Assert.True(MongoAggregationExpressionRenderer.MayBeNullBehindNonNullableType(Total(date, nullableDate)));
+        Assert.False(MongoAggregationExpressionRenderer.MayBeNullBehindNonNullableType(Total(date, date)));
+        // A captured non-nullable date is judged by its CLR type, as a date add's amount is.
+        Assert.False(MongoAggregationExpressionRenderer.MayBeNullBehindNonNullableType(Total(
+            date, new MongoParameterExpression("__since_0", forSerialization: null, valueType: typeof(DateTime)))));
+        Assert.True(MongoAggregationExpressionRenderer.MayBeNullBehindNonNullableType(Total(
+            date, new MongoParameterExpression("__since_0", forSerialization: null, valueType: typeof(DateTime?)))));
+    }
+
     [Fact]
     public void ClassifyNonNullableValueRead_is_plain_for_a_date_part_over_a_non_nullable_or_proven_date()
     {

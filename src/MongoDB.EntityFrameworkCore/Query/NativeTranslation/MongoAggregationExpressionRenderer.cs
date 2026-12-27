@@ -972,6 +972,14 @@ internal static class MongoAggregationExpressionRenderer
             MongoArrayReduceExpression { OperatorName: "$min" or "$max" or "$avg" } => new(true, false),
             MongoMappedArrayReduceExpression { OperatorName: "$min" or "$max" or "$avg" } => new(true, false),
             MongoElementRefExpression { ThrowsOnNull: true } => new(true, false),
+            // A date difference ($subtract of two dates, EF-246) answers null when either date is null, which a
+            // non-nullable read would take as 0 where C#'s `(a - b).Value` throws.
+            MongoBinaryExpression { Operator: MongoBinaryOperator.Subtract } dateDifference
+                when dateParts && dateDifference.Left.Type.UnwrapNullableType() == typeof(DateTime)
+                => new NullBehindNonNullable(
+                       DateOperandMayBeNull(dateDifference.Left, nonNull) || DateOperandMayBeNull(dateDifference.Right, nonNull), false)
+                   | WalkNullBehindNonNullableType(dateDifference.Left, nonNull, dateParts, missingFields, storedFields)
+                   | WalkNullBehindNonNullableType(dateDifference.Right, nonNull, dateParts, missingFields, storedFields),
             MongoBinaryExpression { IsArithmetic: true } arithmetic
                 => WalkNullBehindNonNullableType(arithmetic.Left, nonNull, dateParts, missingFields, storedFields)
                    | WalkNullBehindNonNullableType(arithmetic.Right, nonNull, dateParts, missingFields, storedFields),
@@ -1040,6 +1048,11 @@ internal static class MongoAggregationExpressionRenderer
         => amount is MongoParameterExpression { ValueType: { } valueType }
             ? IsNullableClrType(valueType)
             : MayBeNullUnlessProven(amount, nonNull);
+
+    // A date difference's operand: a captured parameter is judged by its CLR type (`r.End - since` over a non-nullable
+    // `since` is never null), as a date add's amount is.
+    private static bool DateOperandMayBeNull(MongoExpression operand, IReadOnlyList<MongoExpression> nonNull)
+        => DateAddAmountMayBeNull(operand, nonNull);
 
     // The operands that `test` answering `outcome` proves non-null: only a null comparison of a stored value, combined
     // through ||/&&/! the way that preserves the proof (a false `a || b` makes both false; a true `a && b` both true).

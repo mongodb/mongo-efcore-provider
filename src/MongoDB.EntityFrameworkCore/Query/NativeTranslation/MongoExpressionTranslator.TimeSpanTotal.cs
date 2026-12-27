@@ -25,6 +25,13 @@ namespace MongoDB.EntityFrameworkCore.Query.NativeTranslation;
 /// <c>TotalSeconds</c>/<c>TotalMilliseconds</c> over two <see cref="DateTime"/> values (EF-246). The server's
 /// <c>$subtract</c> of two dates is their difference in milliseconds, so the total is that divided by the unit.
 /// </summary>
+/// <remarks>
+/// A non-UTC operand that isn't a stored property follows the rule its spelling already has elsewhere: a literal
+/// (<c>new DateTime(2020, 7, 1)</c>) is relabelled as UTC, like any date literal, so it matches C#'s tick arithmetic;
+/// a captured variable is converted with <see cref="DateTime.ToUniversalTime"/> by its serializer, as in
+/// <c>r.End == p</c>, so the difference is between instants. BSON dates hold milliseconds, so a parameter's
+/// sub-millisecond ticks are dropped.
+/// </remarks>
 internal sealed partial class MongoExpressionTranslator
 {
     private bool TryTranslateTimeSpanTotal(Expression node, [NotNullWhen(true)] out MongoExpression? result)
