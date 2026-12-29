@@ -213,6 +213,8 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
         // A non-deterministic call (Random.Next, Guid.NewGuid) would be evaluated once and baked into the pipeline: refuse in every mode.
         NonDeterministicCalls.ThrowIfAnyNonDeterministic(mongoQueryExpression.CapturedExpression);
 
+        mongoQueryExpression.Comment = CreateQueryComment(QueryCompilationContext.Tags);
+
         // HardDecline: the driver-LINQ fallback returns silently wrong data, so throw under Native/NativeOnly (explicit DriverLinq opts in).
         var mode = ((MongoQueryCompilationContext)QueryCompilationContext).QueryProvider;
         if (ClassifyNativeDisposition(mongoQueryExpression, mode) == NativeDisposition.HardDecline)
@@ -1618,6 +1620,7 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
         var collection = mongoQueryContext.MongoClient.GetCollection<TEntity>(queryExpression.CollectionExpression.CollectionName);
 
         var transaction = mongoQueryContext.Context.Database.CurrentTransaction as MongoTransaction;
+        var aggregateOptions = queryExpression.Comment == null ? null : new AggregateOptions { Comment = queryExpression.Comment };
 
         if (nativeFactory != null)
         {
@@ -1630,7 +1633,9 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
                 mongoQueryContext.QueryLogger,
                 additionalState));
 
-            var queryable = transaction == null ? collection.AsQueryable() : collection.AsQueryable(transaction.Session);
+            var queryable = transaction == null
+                ? collection.AsQueryable(aggregateOptions)
+                : collection.AsQueryable(transaction.Session, aggregateOptions);
             var nativeExecutable = new MongoExecutableQuery(
                 Expression.Empty(),
                 resultCardinality,
@@ -1639,6 +1644,7 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
                 new(additionalState))
             {
                 NativePipeline = pipeline,
+                AggregateOptions = aggregateOptions,
                 Session = transaction?.Session,
                 Streaming = streaming,
                 // Built from the live context because Deserialize runs during cursor creation (batch 1) and must
@@ -1649,7 +1655,9 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
             return (mongoQueryContext, nativeExecutable);
         }
 
-        var driverQueryable = transaction == null ? collection.AsQueryable() : collection.AsQueryable(transaction.Session);
+        var driverQueryable = transaction == null
+            ? collection.AsQueryable(aggregateOptions)
+            : collection.AsQueryable(transaction.Session, aggregateOptions);
         var source = driverQueryable.As((IBsonSerializer<TEntity>)bsonSerializerFactory.GetEntitySerializer(entityType));
 
         var innerSources = new Dictionary<IEntityType, Expression>();
@@ -1671,10 +1679,22 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
             resultCardinality,
             (IMongoQueryProvider)source.Provider,
             collection.CollectionNamespace,
-            new(queryTranslator.AdditionalState));
+            new(queryTranslator.AdditionalState))
+        {
+            AggregateOptions = aggregateOptions
+        };
 
         return (mongoQueryContext, executableQuery);
     }
+
+    // The query tags become the aggregate command's comment, which the server records in the profiler, currentOp
+    // and slow-query log. Tags are separated by a blank line, as EF's relational providers separate them, so two tags
+    // "A" and "B" don't read as the one tag "A\nB". Line endings are normalized to "\n" so the comment is the same
+    // whatever platform built the tag.
+    private static BsonString? CreateQueryComment(ICollection<string> tags)
+        => tags.Count == 0
+            ? null
+            : new BsonString(string.Join("\n\n", tags.Select(t => t.Replace("\r\n", "\n").Replace('\r', '\n'))));
 
     // EF8/EF9 expose ParameterValues; EF10 renamed it to Parameters.
     private static IReadOnlyDictionary<string, object?> GetParameterValues(QueryContext queryContext)

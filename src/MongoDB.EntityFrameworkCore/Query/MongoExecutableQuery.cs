@@ -46,6 +46,12 @@ public record MongoExecutableQuery(
     /// <summary>When set, the query is executed as this native aggregation pipeline instead of via the LINQ <see cref="Provider"/>.</summary>
     internal IReadOnlyList<BsonDocument>? NativePipeline { get; init; }
 
+    /// <summary>
+    /// The options for the aggregate command, or <see langword="null"/> for the defaults. Carries the query tags as the
+    /// command's comment.
+    /// </summary>
+    internal AggregateOptions? AggregateOptions { get; init; }
+
     /// <summary>The session for native pipeline execution (the ambient transaction's session, if any).</summary>
     internal IClientSessionHandle? Session { get; init; }
 
