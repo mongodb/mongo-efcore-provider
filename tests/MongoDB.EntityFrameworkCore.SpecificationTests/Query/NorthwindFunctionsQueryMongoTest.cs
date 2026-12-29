@@ -2484,14 +2484,19 @@ Orders.{ "$match" : { "_id" : { "$lt" : 10250 } } }, { "$project" : { "_id" : 0,
 
     public override async Task Datetime_subtraction_TotalDays(bool async)
     {
-        // Fails: DateTime subtraction issue EF-246
-        await AssertTranslationFailed(() =>
-            base.Datetime_subtraction_TotalDays(async));
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            // Fails: DateTime subtraction is not translated by the driver EF-246
+            await MongoSpecTestHelpers.AssertDriverLinqFailsAsync(() => base.Datetime_subtraction_TotalDays(async));
+            return;
+        }
 
-        AssertMqlLoggedByFallback(
-            """
-            Orders.
-            """);
+        await base.Datetime_subtraction_TotalDays(async);
+
+        AssertMql(
+"""
+Orders.{ "$match" : { "$and" : [{ "OrderDate" : { "$ne" : null } }, { "$expr" : { "$gt" : [{ "$toDouble" : { "$divide" : [{ "$subtract" : ["$OrderDate", { "$date" : "1997-01-01T00:00:00Z" }] }, 86400000.0] } }, 365.0] } }] } }
+""");
     }
 
 #if EF9
