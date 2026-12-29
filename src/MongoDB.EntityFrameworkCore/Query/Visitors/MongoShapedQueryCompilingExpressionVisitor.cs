@@ -690,6 +690,7 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
 #else
         var injectedBody = InjectStructuralTypeMaterializers(shaperBody);
 #endif
+        injectedBody = new DeferrableTrackingExpressionVisitor().Visit(injectedBody);
 
         var standAloneStateManager = QueryCompilationContext.QueryTrackingBehavior ==
                                      QueryTrackingBehavior.NoTrackingWithIdentityResolution;

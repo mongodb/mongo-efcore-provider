@@ -217,7 +217,7 @@ Scope, joins, grouping:
       A selector the rewriter declines but that still only reads mapped scalar properties of the element (`Total.ToString()`;
       `NativeReferencedElementMatcher.ClassifySelector` = `ScalarMembersOnly`) is answered from the stored row too: the array is flagged
       `ArrayAliasProjectionExpression.UntrackedElements` and its elements are built as a no-tracking query would build them
-      (`MongoQueryContext.BeginUntracked`: the identity lookup finds nothing and `StartTracking` starts nothing; the streamed shaper does it in
+      (`MongoQueryContext.BeginUntracked`: the identity lookup finds nothing and `StartTrackingOrDefer` starts nothing; the streamed shaper does it in
       `MongoEntityListSerializer`, the DOM one by wrapping the list in `MongoQueryContext.RunUntracked`). A selector that uses the element itself
       (returns it, keeps it beside a scalar, calls a method on it) is unchanged: it sees the tracked instance, which is EF Core's identity
       resolution; it is deliberately not refused, because tracking decides what a result is, never whether a query translates.
@@ -352,6 +352,9 @@ Rendering (null/missing/dialect semantics):
   deserialization (it deserializes the whole batch before yielding row 1, as under driver-LINQ), as EF Core does when a column breaks
   its declared shape. The native serializers hold no per-row reader bookmark, `try`/`catch` or deferred row failure; don't add one back
   (it cost ~130 B/row on every streamed query). Tracking is still deferred to the enumerator (`BeginDeferral`).
+- **`StartTracking` never returns null.** EF Core 11.0.2+ generates `instance = entry.Entity` after it. While tracking is deferred or switched off there
+  is no entry, so `DeferrableTrackingExpressionVisitor` rewrites every injected materializer to call `StartTrackingOrDefer` and to keep its instance
+  when that returns null; `StartTracking` itself throws then. The entry variable must stay null: `MongoIncludeFixups` tests it (EF-522).
 - **Read modes: how a non-nullable value read back treats null and MISSING.** Driver-LINQ is the oracle: a malformed
   document must answer what it answered there, never a silent `0`. Emit side decides once per value leaf
   (`MongoAggregationExpressionRenderer.ClassifyNonNullableValueRead`; projected Distinct over a bare field uses
