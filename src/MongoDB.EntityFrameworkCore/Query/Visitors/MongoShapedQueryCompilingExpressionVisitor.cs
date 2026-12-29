@@ -1615,7 +1615,10 @@ internal sealed class MongoShapedQueryCompilingExpressionVisitor : ShapedQueryCo
         Func<MongoQueryContext, IBsonSerializer>? outputSerializerFactory = null)
     {
         var mongoQueryContext = (MongoQueryContext)queryContext;
-        var collection = mongoQueryContext.MongoClient.GetCollection<TEntity>(queryExpression.CollectionExpression.CollectionName);
+        // A BsonDocument collection, not TEntity. GetCollection<TEntity> makes the driver look up a serializer for the entity type,
+        // which auto-maps and globally registers a class map for it that this provider never uses (it supplies its own entity
+        // serializer). It is also why a later application BsonClassMap.RegisterClassMap<TEntity> would throw.
+        var collection = mongoQueryContext.MongoClient.GetCollection<BsonDocument>(queryExpression.CollectionExpression.CollectionName);
 
         var transaction = mongoQueryContext.Context.Database.CurrentTransaction as MongoTransaction;
 
