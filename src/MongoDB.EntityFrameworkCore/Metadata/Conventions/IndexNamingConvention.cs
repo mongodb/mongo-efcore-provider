@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -39,9 +41,40 @@ public class IndexNamingConvention : IModelFinalizingConvention
     /// <inheritdoc/>
     public void ProcessModelFinalizing(IConventionModelBuilder modelBuilder, IConventionContext<IConventionModelBuilder> context)
     {
+        // Naming replaces an unnamed index with a new object, so those already named are the ones found again afterwards.
+        var explicitlyNamedIndexes = GetVectorIndexes(modelBuilder.Metadata)
+            .Where(i => i.Name != null)
+            .ToHashSet();
+
         foreach (var entityType in modelBuilder.Metadata.GetEntityTypes().Where(e => e.IsDocumentRoot()))
         {
             ProcessEntityType(entityType);
+        }
+
+        QualifyCollidingVectorIndexNames(modelBuilder.Metadata, explicitlyNamedIndexes);
+    }
+
+    private static IEnumerable<IConventionIndex> GetVectorIndexes(IConventionModel model)
+        => model.GetEntityTypes()
+            .SelectMany(e => e.GetDeclaredIndexes())
+            .Where(i => i.GetVectorIndexOptions().HasValue);
+
+    // Index names are unique per collection, so vector indexes on different paths can't share a default name. Only
+    // those that collide are qualified, leaving the names of all other indexes as they were. This runs after
+    // ReplaceIndex, so that an override of it gets to name every index first.
+    private static void QualifyCollidingVectorIndexNames(
+        IConventionModel model,
+        HashSet<IConventionIndex> explicitlyNamedIndexes)
+    {
+        var collidingIndexes = GetVectorIndexes(model)
+            .GroupBy(i => (Collection: i.DeclaringEntityType.GetDocumentRoot().GetCollectionName(), i.Name))
+            .Where(g => g.Select(i => i.GetFullElementPath()).Distinct(StringComparer.Ordinal).Count() > 1)
+            .SelectMany(g => g.Where(i => !explicitlyNamedIndexes.Contains(i)))
+            .ToList();
+
+        foreach (var index in collidingIndexes)
+        {
+            ReplaceIndex(index, index.MakeQualifiedVectorIndexName());
         }
     }
 
@@ -68,13 +101,16 @@ public class IndexNamingConvention : IModelFinalizingConvention
     /// </summary>
     /// <param name="index">The <see cref="IIndex"/> that is being named.</param>
     protected virtual void ReplaceIndex(IConventionIndex index)
+        => ReplaceIndex(index, index.MakeIndexName());
+
+    private static void ReplaceIndex(IConventionIndex index, string name)
     {
         var entityType = index.DeclaringEntityType;
         entityType.RemoveIndex(index);
 
         var newIndex = entityType.AddIndex(
             index.Properties,
-            index.MakeIndexName())!;
+            name)!;
 
         newIndex.SetIsUnique(index.IsUnique);
         newIndex.SetIsDescending(index.IsDescending);

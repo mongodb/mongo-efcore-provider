@@ -799,6 +799,85 @@ public class IndexTests(AtlasTemporaryDatabaseFixture database)
         Assert.Equal("euclidean", fields[0]["similarity"].AsString);
     }
 
+    class EntityWithTwoVectorPanels
+    {
+        public Guid Id { get; set; }
+        public VectorPanel Front { get; set; }
+        public VectorPanel Back { get; set; }
+    }
+
+    class VectorPanel
+    {
+        public float[] Vec { get; set; }
+    }
+
+    [AtlasTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Vector_indexes_on_same_named_properties_of_two_owned_types_are_both_created(bool async)
+    {
+        var collection = database.CreateCollection<EntityWithTwoVectorPanels>(values: async);
+        using var db = SingleEntityDbContext.Create(collection,
+            mb => mb.Entity<EntityWithTwoVectorPanels>(b =>
+            {
+                b.OwnsOne(e => e.Front, o => o.HasIndex(x => x.Vec).IsVectorIndex(VectorSimilarity.Cosine, 2));
+                b.OwnsOne(e => e.Back, o => o.HasIndex(x => x.Vec).IsVectorIndex(VectorSimilarity.Cosine, 2));
+            }));
+
+        _ = async ? await db.Database.EnsureCreatedAsync() : db.Database.EnsureCreated();
+
+        var indexes = database.GetCollection<BsonDocument>(collection.CollectionNamespace).SearchIndexes.List().ToList();
+        Assert.Equal(
+            ["Back.Vec", "Front.Vec"],
+            indexes.Select(i => i["latestDefinition"]["fields"][0]["path"].AsString).Order(StringComparer.Ordinal));
+    }
+
+    // A zero timeout means no timeout. It used to throw only west of UTC, so run with TZ=America/New_York to check that.
+    [AtlasTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WaitForVectorIndexes_accepts_a_zero_timeout(bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: async);
+        using var db = SingleEntityDbContext.Create(collection,
+            b => b.Entity<SimpleEntity>().HasIndex(e => e.Floats).IsVectorIndex(VectorSimilarity.Cosine, 2));
+
+        db.Database.EnsureCreated(new MongoDatabaseCreationOptions(WaitForVectorIndexes: false));
+
+        if (async)
+        {
+            await db.Database.WaitForVectorIndexesAsync(TimeSpan.Zero);
+        }
+        else
+        {
+            db.Database.WaitForVectorIndexes(TimeSpan.Zero);
+        }
+
+        ValidateIndex("FloatsVectorIndex", collection, "Floats", 2, "cosine", expectedFilterPaths: null);
+    }
+
+    [AtlasTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Indexes_sharing_one_options_instance_are_all_created(bool async)
+    {
+        var collection = database.CreateCollection<SimpleEntity>(values: async);
+        var options = new CreateIndexOptions<BsonDocument> { Sparse = true };
+        using var db = SingleEntityDbContext.Create(collection,
+            mb => mb.Entity<SimpleEntity>(b =>
+            {
+                b.HasIndex(e => e.Filter1).HasCreateIndexOptions(options);
+                b.HasIndex(e => e.Filter2).HasCreateIndexOptions(options);
+            }));
+
+        _ = async ? await db.Database.EnsureCreatedAsync() : db.Database.EnsureCreated();
+
+        var names = database.GetCollection<BsonDocument>(collection.CollectionNamespace).Indexes.List().ToList()
+            .Select(i => i["name"].AsString).ToList();
+        Assert.Contains("Filter1_1", names);
+        Assert.Contains("Filter2_1", names);
+    }
+
     private int GetIndexCount(IMongoCollection<SimpleEntity> collection)
         => database.GetCollection<BsonDocument>(collection.CollectionNamespace).Indexes.List().ToList().Count;
 

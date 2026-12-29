@@ -6,6 +6,46 @@ In order to evolve the provider as we introduce new features, we will be using t
 
 ## Breaking changes in the next release
 
+### Vector index names that would collide are now qualified
+
+This affects only models with more than one vector index of the same name in one collection, with every query provider.
+
+#### Old behavior
+
+The default name of a vector index is the property name followed by `VectorIndex`, so vector indexes on same-named properties of different owned types got the same name. Only one of them was created, with no error.
+
+#### New behavior
+
+- When default names would collide, each index on an owned type is prefixed with its path, for example `Front_VecVectorIndex` and `Back_VecVectorIndex`. An index on the document root keeps `VecVectorIndex`. A default name is also prefixed when it matches an explicit name given to a different index. Names that don't collide are unchanged.
+
+#### Why
+
+Index names must be unique within a collection, so the other indexes could never be created.
+
+#### Mitigations
+
+- Create the new indexes, for example with `Database.CreateMissingVectorIndexes`, before querying. The index created under the old name is not removed, so drop it once it is no longer used.
+- Queries that pass the old name in `VectorQueryOptions.IndexName` must be updated.
+- To choose the names yourself, or to keep the existing index, name each index in `HasIndex`.
+
+### `WaitForVectorIndexes` and `WaitForSearchIndexes` throw when the timeout expires
+
+#### Old behavior
+
+If the timeout expired between two status checks, the wait could return normally while an index was still building. This includes the wait made by `EnsureCreated`.
+
+#### New behavior
+
+The wait throws `InvalidOperationException` ("Index creation timed out...") if an index is not ready at the timeout.
+
+#### Why
+
+A normal return means the indexes are ready to query.
+
+#### Mitigations
+
+Pass a longer timeout, or `TimeSpan.Zero` to wait without one.
+
 ### Queryable Encryption schemas now describe value-converted properties and shared collections as they are stored
 
 This affects only models that use Queryable Encryption, with every query provider.
