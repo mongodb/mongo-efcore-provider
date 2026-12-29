@@ -254,6 +254,16 @@ Orders.{ "$group" : { "_id" : { "Name" : "CustomerID", "Value" : "$CustomerID" }
 
     public override async Task GroupBy_aggregate_projecting_conditional_expression(bool async)
     {
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            await base.GroupBy_aggregate_projecting_conditional_expression(async);
+            AssertMql(
+                """
+Orders.{ "$group" : { "_id" : "$OrderDate", "__agg0" : { "$sum" : 1 }, "__agg1" : { "$sum" : { "$cond" : { "if" : { "$eq" : [{ "$mod" : ["$_id", 2] }, 0] }, "then" : 1, "else" : 0 } } } } }, { "$project" : { "Key" : "$_id", "SomeValue" : { "$cond" : { "if" : { "$eq" : ["$__agg0", 0] }, "then" : 1, "else" : { "$toInt" : { "$divide" : ["$__agg1", "$__agg0"] } } } }, "_id" : 0 } }
+""");
+            return;
+        }
+
         // Fails: GroupBy issue EF-149
         await AssertTranslationFailed(() => base.GroupBy_aggregate_projecting_conditional_expression(async));
 

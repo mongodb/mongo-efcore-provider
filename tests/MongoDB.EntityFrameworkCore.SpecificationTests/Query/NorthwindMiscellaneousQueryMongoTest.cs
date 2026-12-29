@@ -2810,6 +2810,15 @@ Orders.{ "$match" : { "OrderDate" : { "$ne" : null } } }, { "$project" : { "Ship
     {
         await base.Select_expression_date_add_milliseconds_large_number_divided(async);
 
+        if (MongoSpecTestHelpers.IsDriverLinq)
+        {
+            AssertMql(
+                """
+Orders.{ "$match" : { "OrderDate" : { "$ne" : null } } }, { "$project" : { "OrderDate" : { "$dateAdd" : { "startDate" : { "$dateAdd" : { "startDate" : "$OrderDate", "unit" : "day", "amount" : { "$toLong" : { "$divide" : [{ "$toDecimal" : { "$toLong" : { "$millisecond" : "$OrderDate" } } }, { "$toDecimal" : { "$toLong" : 86400000 } }] } } } }, "unit" : "millisecond", "amount" : { "$mod" : [{ "$millisecond" : "$OrderDate" }, 86400000] } } }, "_id" : 0 } }
+""");
+            return;
+        }
+
         AssertMql(
             """
 Orders.{ "$match" : { "OrderDate" : { "$ne" : null } } }, { "$project" : { "OrderDate" : { "$dateAdd" : { "startDate" : { "$dateAdd" : { "startDate" : "$OrderDate", "unit" : "day", "amount" : { "$divide" : [{ "$millisecond" : "$OrderDate" }, 86400000] } } }, "unit" : "millisecond", "amount" : { "$mod" : [{ "$millisecond" : "$OrderDate" }, 86400000] } } }, "_id" : 0 } }
