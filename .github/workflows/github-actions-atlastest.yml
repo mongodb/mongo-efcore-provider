@@ -12,6 +12,8 @@ permissions: {}
 jobs:
   build:
     runs-on: ubuntu-latest
+    # A dead test container can hang a run for hours; the default job limit is 360 minutes.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -37,6 +39,8 @@ jobs:
   # cannot run, so they are run through their own test host. See AGENTS.md.
   build-ef11:
     runs-on: ubuntu-latest
+    # A dead test container can hang a run for hours; the default job limit is 360 minutes.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -58,9 +62,62 @@ jobs:
         run: dotnet test tests/MongoDB.EntityFrameworkCore.UnitTests -c "Debug EF11" --no-build
 
       - name: Functional tests
+        if: success() || failure()
         run: dotnet test tests/MongoDB.EntityFrameworkCore.FunctionalTests -c "Debug EF11" --no-build
 
       - name: Specification tests
+        if: success() || failure()
+        run: |
+          dotnet "tests/MongoDB.EntityFrameworkCore.SpecificationTests/bin/Debug EF11/net11.0/MongoDB.EntityFrameworkCore.SpecificationTests.dll" -noColor -result-junit ef11-spec-results.xml
+          # A misconfigured host can exit 0 having run nothing, so require the results to contain test cases.
+          test_count=$(grep -o "<testcase " ef11-spec-results.xml | wc -l)
+          echo "EF11 SpecificationTests reported ${test_count} test cases"
+          test "${test_count}" -gt 0
+
+  # The native translator with no driver-LINQ fallback (MongoQueryProvider.NativeOnly) must pass every suite too.
+  # See TestQueryProvider.IsNativeOnly for tests whose expectation depends on the mode.
+  native-only:
+    runs-on: ubuntu-latest
+    # A dead test container can hang a run for hours; the default job limit is 360 minutes.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: ["Debug EF10", "Debug EF11"]
+    env:
+      MONGODB_EF_QUERY_PROVIDER: NativeOnly
+      # The spec MQL baselines are the default (driver-LINQ) provider's; a native pipeline legitimately differs from them.
+      MONGODB_EF_SKIP_MQL_ASSERTIONS: "1"
+      BUILD_CONFIGURATION: ${{ matrix.configuration }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build
+        run: dotnet build MongoDB.EFCoreProvider.sln -c "$BUILD_CONFIGURATION"
+
+      - name: Unit tests
+        run: dotnet test tests/MongoDB.EntityFrameworkCore.UnitTests -c "$BUILD_CONFIGURATION" --no-build
+
+      - name: Functional tests
+        if: success() || failure()
+        run: dotnet test tests/MongoDB.EntityFrameworkCore.FunctionalTests -c "$BUILD_CONFIGURATION" --no-build
+
+      - name: Specification tests
+        if: (success() || failure()) && matrix.configuration != 'Debug EF11'
+        run: dotnet test tests/MongoDB.EntityFrameworkCore.SpecificationTests -c "$BUILD_CONFIGURATION" --no-build
+
+      # EF11's SpecificationTests (xUnit v3 4.x) do not run under `dotnet test`; run the built test host directly.
+      - name: Specification tests (EF11)
+        if: (success() || failure()) && matrix.configuration == 'Debug EF11'
         run: |
           dotnet "tests/MongoDB.EntityFrameworkCore.SpecificationTests/bin/Debug EF11/net11.0/MongoDB.EntityFrameworkCore.SpecificationTests.dll" -noColor -result-junit ef11-spec-results.xml
           # A misconfigured host can exit 0 having run nothing, so require the results to contain test cases.
